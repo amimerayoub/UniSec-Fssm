@@ -1,0 +1,236 @@
+/* ============================================================
+   UniSec v3.0 — Additional CSS (extends style.css)
+   Covers: capability pills, live recognition panel,
+   auto-fill hint, recognition method badge, caps card.
+============================================================ */
+
+/* ── Version tag in header ───────────────────────────────── */
+.version-tag {
+  font-size: 0.6rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+  vertical-align: super;
+  letter-spacing: 0.5px;
+  margin-left: 2px;
+}
+
+/* ── Capability pills (header) ───────────────────────────── */
+.cap-pill {
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: rgba(107, 114, 128, 0.12);
+  border: 1px solid rgba(107, 114, 128, 0.25);
+  color: var(--text-muted);
+  transition: all 0.4s;
+  cursor: default;
+}
+.cap-pill.active {
+  background: rgba(0, 198, 255, 0.12);
+  border-color: rgba(0, 198, 255, 0.35);
+  color: var(--accent);
+}
+.cap-pill.inactive {
+  background: rgba(255, 60, 90, 0.08);
+  border-color: rgba(255, 60, 90, 0.2);
+  color: var(--red);
+  opacity: 0.7;
+}
+
+/* ── Live Recognition Panel ──────────────────────────────── */
+.recog-panel {
+  margin-top: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+}
+
+.recog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(0, 198, 255, 0.04);
+}
+.recog-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.3px;
+}
+.recog-count {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.recog-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.recog-empty {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  padding: 18px;
+}
+
+.recog-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 0.2s;
+  animation: slideIn 0.25s ease;
+}
+.recog-person:last-child { border-bottom: none; }
+.recog-person:hover { background: rgba(0, 198, 255, 0.04); }
+
+.recog-avatar {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  background: rgba(0, 198, 255, 0.1);
+  border: 1px solid rgba(0, 198, 255, 0.25);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+.recog-info { flex: 1; min-width: 0; }
+.recog-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recog-name.unknown { color: var(--red); }
+.recog-meta {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+.recog-conf {
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.recog-conf.high   { background: rgba(0,229,160,0.15);  color: var(--green); }
+.recog-conf.medium { background: rgba(255,213,79,0.15); color: var(--yellow); }
+.recog-conf.low    { background: rgba(255,60,90,0.12);  color: var(--red); }
+
+/* Method tag inside recog row */
+.method-tag {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  margin-left: 4px;
+}
+.method-tag.face      { background: rgba(0,198,255,0.2);  color: var(--accent); }
+.method-tag.reid      { background: rgba(123,94,167,0.2); color: #b49dde; }
+.method-tag.face\+reid { background: rgba(0,229,160,0.15); color: var(--green); }
+.method-tag.none      { background: rgba(107,114,128,0.15); color: var(--text-muted); }
+
+/* ── Auto-fill hint ───────────────────────────────────────── */
+.autofill-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 229, 160, 0.07);
+  border: 1px solid rgba(0, 229, 160, 0.25);
+  font-size: 0.78rem;
+  color: var(--green);
+  animation: slideIn 0.3s ease;
+}
+.autofill-hint.hidden { display: none !important; }
+.autofill-icon { font-size: 1rem; flex-shrink: 0; }
+.autofill-btn {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid rgba(0, 229, 160, 0.4);
+  background: rgba(0, 229, 160, 0.12);
+  color: var(--green);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.autofill-btn:hover { background: rgba(0, 229, 160, 0.22); }
+
+/* ── Recognition method badge (in result card) ────────────── */
+.recog-method-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.recog-method-badge.face      { background: rgba(0,198,255,0.12);  color: var(--accent); border: 1px solid rgba(0,198,255,0.25); }
+.recog-method-badge.reid      { background: rgba(123,94,167,0.12); color: #b49dde;       border: 1px solid rgba(123,94,167,0.25); }
+.recog-method-badge.combined  { background: rgba(0,229,160,0.10);  color: var(--green);  border: 1px solid rgba(0,229,160,0.25); }
+.recog-method-badge.nfc_only  { background: rgba(255,213,79,0.10); color: var(--yellow); border: 1px solid rgba(255,213,79,0.25); }
+.recog-method-badge.hidden    { display: none !important; }
+
+/* ── Capabilities card ────────────────────────────────────── */
+.caps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: rgba(0, 0, 0, 0.15);
+  font-size: 0.8rem;
+  transition: border-color 0.3s;
+}
+.cap-row.enabled  { border-color: rgba(0,229,160,0.2); }
+.cap-row.disabled { border-color: rgba(255,60,90,0.15); opacity: 0.6; }
+
+.cap-row-left { display: flex; align-items: center; gap: 8px; }
+.cap-row-icon { font-size: 1rem; width: 22px; text-align: center; }
+.cap-row-name { font-weight: 600; }
+.cap-row-detail {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+.cap-row-status {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 20px;
+}
+.cap-row-status.on  { background: rgba(0,229,160,0.15); color: var(--green); }
+.cap-row-status.off { background: rgba(255,60,90,0.12); color: var(--red); }
+
+/* ── Responsive adjustments for v3 column ────────────────── */
+@media (max-width: 1200px) {
+  .caps-card { grid-column: 1; }
+}

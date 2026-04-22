@@ -1,25 +1,24 @@
+# Photos in assets (requested)
+assets/**/*.jpg
+assets/**/*.jpeg
+assets/**/*.png
+assets/**/*.webp
+
+# Python cache
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-env/
-venv/
-ENV/
-.env
-.venv
 
-# Database
-*.db
-access_log.json
-
-# Models
-*.pt
-
-# Logs
+# Runtime artifacts
 logs/
-*.log
+intruders/
+static/detected.jpg
+static/captures/
+static/intruder_snapshots/
+*.db
+*.sqlite
+encodings.pkl
+reid_embeddings.pkl
 
-# OS files
-.DS_Store
-Thumbs.db
+# Model/cache artifacts
+.torch_cache/
+yolov8n.pt

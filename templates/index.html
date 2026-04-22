@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniSec — Smart University Security System</title>
-  <meta name="description" content="IoT-based smart university access control with YOLOv8 real-time detection + NFC." />
+  <title>UniSec v3 — Smart University Security System</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style_v3.css" />
 </head>
 <body>
 
@@ -18,14 +18,18 @@
       <div class="logo">
         <span class="logo-icon">🔐</span>
         <div class="logo-text">
-          <span class="logo-title">UniSec</span>
-          <span class="logo-sub">Smart Access Control</span>
+          <span class="logo-title">UniSec <span class="version-tag">v3</span></span>
+          <span class="logo-sub">Smart Access Control · Face + ReID + Tracking</span>
         </div>
       </div>
       <div class="header-status">
         <span class="status-dot" id="system-status-dot"></span>
         <span id="system-status-text">System Online</span>
-        <!-- YOLOv8 detection pill -->
+        <!-- v3 capability pills -->
+        <span class="cap-pill" id="cap-face" title="Face Recognition">👤 Face</span>
+        <span class="cap-pill" id="cap-reid" title="ReID Appearance">🕵️ ReID</span>
+        <span class="cap-pill" id="cap-track" title="DeepSORT Tracking">🔄 Track</span>
+        <!-- Detection pill -->
         <span class="detect-pill" id="detect-pill">
           <span class="detect-dot" id="detect-dot"></span>
           <span id="detect-label">Initializing…</span>
@@ -41,42 +45,42 @@
     <!-- ── LEFT COLUMN ── -->
     <section class="col-left">
 
-      <!-- 📷 Live Camera Feed (YOLOv8) -->
+      <!-- 📷 Live Camera Feed -->
       <div class="card camera-card">
         <div class="card-header">
           <span class="card-icon">📷</span>
-          <h2 class="card-title">Live Camera — YOLOv8</h2>
+          <h2 class="card-title">Live Camera — YOLOv8 + DeepSORT</h2>
           <span class="badge badge-live" id="cam-badge">LIVE</span>
         </div>
 
-        <!-- MJPEG stream: Flask serves frames at /video -->
         <div class="live-feed-wrap">
-          <img
-            id="live-feed"
-            src="/video"
-            alt="Live camera feed"
-            class="live-feed"
-          />
-          <!-- Overlay corner brackets -->
+          <img id="live-feed" src="/video" alt="Live camera feed" class="live-feed" />
           <div class="camera-corners">
-            <span class="corner tl"></span>
-            <span class="corner tr"></span>
-            <span class="corner bl"></span>
-            <span class="corner br"></span>
+            <span class="corner tl"></span><span class="corner tr"></span>
+            <span class="corner bl"></span><span class="corner br"></span>
           </div>
-          <!-- Detection state badge overlaid on video -->
-          <div class="feed-overlay" id="feed-overlay">
+          <div class="feed-overlay">
             <span class="feed-status-badge" id="feed-status-badge">🔍 Scanning…</span>
           </div>
         </div>
 
-        <!-- Live detection indicator bar -->
         <div class="detection-bar" id="detection-bar">
-          <div class="det-indicator" id="det-indicator">
+          <div class="det-indicator">
             <span class="det-dot" id="det-dot"></span>
             <span id="det-text">Waiting for camera…</span>
           </div>
           <span class="det-conf" id="det-conf"></span>
+        </div>
+
+        <!-- v3.0 — Live recognized persons panel -->
+        <div class="recog-panel" id="recog-panel">
+          <div class="recog-header">
+            <span class="recog-title">🧠 Live Recognition</span>
+            <span class="recog-count" id="recog-count">0 person(s)</span>
+          </div>
+          <div class="recog-list" id="recog-list">
+            <div class="recog-empty">No persons in frame</div>
+          </div>
         </div>
       </div>
 
@@ -89,8 +93,7 @@
         </div>
 
         <div class="nfc-animation" id="nfc-animation">
-          <div class="nfc-ring r1"></div>
-          <div class="nfc-ring r2"></div>
+          <div class="nfc-ring r1"></div><div class="nfc-ring r2"></div>
           <div class="nfc-ring r3"></div>
           <div class="nfc-icon">📡</div>
         </div>
@@ -98,19 +101,12 @@
         <div class="input-group">
           <label class="input-label" for="uid-input">Student UID</label>
           <div class="input-wrapper">
-            <input
-              type="text"
-              id="uid-input"
-              class="uid-input"
-              placeholder="e.g. 2334449"
-              autocomplete="off"
-              spellcheck="false"
-            />
+            <input type="text" id="uid-input" class="uid-input"
+                   placeholder="e.g. 2334449" autocomplete="off" spellcheck="false" />
             <span class="input-icon">🔖</span>
           </div>
         </div>
 
-        <!-- Quick-fill buttons -->
         <div class="quick-fill">
           <span class="quick-label">Quick fill:</span>
           <button class="chip" onclick="fillUID('2334449')">2334449</button>
@@ -119,15 +115,20 @@
           <button class="chip chip-danger" onclick="fillUID('0000000')">Unknown</button>
         </div>
 
-        <!-- NFC locked hint — shown when no person detected -->
-        <div class="nfc-locked-hint" id="nfc-locked-hint">
+        <div class="nfc-locked-hint hidden" id="nfc-locked-hint">
           <span id="nfc-locked-text">🎥 Stand in front of the camera to unlock NFC scan</span>
         </div>
 
         <button class="btn btn-accent" id="btn-scan" disabled>
-          <span class="btn-icon">📡</span>
-          Scan NFC Card
+          <span class="btn-icon">📡</span> Scan NFC Card
         </button>
+
+        <!-- v3: auto-fill from recognized persons -->
+        <div class="autofill-hint hidden" id="autofill-hint">
+          <span class="autofill-icon">👤</span>
+          <span id="autofill-text">Face recognized — </span>
+          <button class="autofill-btn" id="autofill-btn" onclick="applyAutofill()">Auto-fill UID</button>
+        </div>
       </div>
 
     </section>
@@ -143,16 +144,13 @@
           <span class="result-timestamp" id="result-timestamp">—</span>
         </div>
 
-        <!-- Idle state -->
         <div class="result-idle" id="result-idle">
           <div class="idle-icon">🛡️</div>
           <p class="idle-text">Awaiting scan…</p>
           <p class="idle-sub">Stand in front of the camera, then scan an NFC card.</p>
         </div>
 
-        <!-- Result content (shown after scan) -->
         <div class="result-content hidden" id="result-content">
-
           <div class="status-banner" id="status-banner">
             <span class="status-banner-icon" id="status-icon"></span>
             <span class="status-banner-text" id="status-text"></span>
@@ -168,6 +166,8 @@
               <div class="student-name" id="student-name"></div>
               <div class="student-uid"  id="student-uid"></div>
               <div class="student-meta" id="student-meta"></div>
+              <!-- v3: recognition method badge -->
+              <div class="recog-method-badge hidden" id="recog-method-badge"></div>
             </div>
           </div>
 
@@ -193,40 +193,30 @@
             <div class="no-detect-icon">🎥</div>
             <div class="no-detect-msg" id="no-detect-msg"></div>
           </div>
-
         </div>
       </div>
 
-      <!-- 🌐 Browser Camera Card -->
-      <div class="card browser-cam-card" id="browser-cam-card">
+      <!-- 🌐 Browser Camera -->
+      <div class="card browser-cam-card">
         <div class="card-header">
           <span class="card-icon">🌐</span>
           <h2 class="card-title">Browser Camera</h2>
           <span class="badge badge-idle" id="bcam-badge">OFF</span>
         </div>
-
-        <!-- Live video feed from getUserMedia -->
         <div class="bcam-viewport" id="bcam-viewport">
           <video id="bcam-video" autoplay playsinline muted class="bcam-video"></video>
-          <!-- Hidden canvas used to grab frames -->
           <canvas id="bcam-canvas" style="display:none;"></canvas>
-          <!-- Placeholder shown before camera is enabled -->
           <div class="bcam-placeholder" id="bcam-placeholder">
             <div class="bcam-placeholder-icon">📵</div>
             <div class="bcam-placeholder-text">Camera disabled</div>
             <div class="bcam-placeholder-sub">Click "Enable Camera" to start</div>
           </div>
-          <!-- Corner brackets -->
           <div class="camera-corners">
             <span class="corner tl"></span><span class="corner tr"></span>
             <span class="corner bl"></span><span class="corner br"></span>
           </div>
         </div>
-
-        <!-- Status / error message -->
         <div class="bcam-status" id="bcam-status"></div>
-
-        <!-- Action buttons -->
         <div class="bcam-actions">
           <button class="btn btn-primary" id="btn-enable-cam">
             <span class="btn-icon">📷</span> Enable Camera
@@ -235,28 +225,35 @@
             <span class="btn-icon">📸</span> Capture Image
           </button>
         </div>
-
-        <!-- Last captured image preview -->
         <div class="bcam-preview-wrap hidden" id="bcam-preview-wrap">
           <div class="bcam-preview-header">
             <span class="gallery-title">📸 Last Capture</span>
             <span class="bcam-preview-ts" id="bcam-preview-ts"></span>
           </div>
           <img class="bcam-preview-img" id="bcam-preview-img" src="" alt="Captured frame"
-               onclick="openLightbox(this.src)" title="Click to enlarge" />
+               onclick="openLightbox(this.src)" />
           <div class="bcam-preview-actions">
-            <a class="bcam-download-btn" id="bcam-download-btn" href="#" download="capture.jpg">
-              ⬇ Download
-            </a>
+            <a class="bcam-download-btn" id="bcam-download-btn" href="#" download="capture.jpg">⬇ Download</a>
           </div>
         </div>
-
       </div>
 
     </section>
 
     <!-- ── RIGHT COLUMN ── -->
     <section class="col-right">
+
+      <!-- 🔧 v3 Capabilities Panel -->
+      <div class="card caps-card" id="caps-card">
+        <div class="card-header">
+          <span class="card-icon">🔧</span>
+          <h2 class="card-title">System Capabilities</h2>
+          <button class="refresh-btn" onclick="loadCapabilities()" title="Refresh">↻</button>
+        </div>
+        <div class="caps-list" id="caps-list">
+          <div class="log-loading">Loading…</div>
+        </div>
+      </div>
 
       <!-- 🚨 Alert Panel -->
       <div class="card alert-card">
@@ -275,7 +272,7 @@
         <div class="card-header">
           <span class="card-icon">📋</span>
           <h2 class="card-title">Access Log</h2>
-          <button class="refresh-btn" id="refresh-logs" title="Refresh">↻</button>
+          <button class="refresh-btn" id="refresh-logs">↻</button>
         </div>
         <div class="log-list" id="log-list">
           <div class="log-loading">Loading logs…</div>
@@ -305,5 +302,6 @@
   </div>
 
   <script src="/static/script.js"></script>
+  <script src="/static/script_v3.js"></script>
 </body>
 </html>
