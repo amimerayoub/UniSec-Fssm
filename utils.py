@@ -166,9 +166,13 @@ def draw_person(
     cv2.rectangle(frame, (x1, y1), (x2, y2), color, thickness)
 
     # Label text
-    conf_str = f" {confidence:.0%}" if show_conf else ""
-    method_tag = f"[{method.upper()}]"
-    label = f"{name}{conf_str} {method_tag}"
+    conf_str = f" {confidence:.0%}" if show_conf and confidence > 0 else ""
+    method_tag = f"[{method.upper()}]" if method != "none" else ""
+    label = f"{name}{conf_str} {method_tag}".strip()
+    
+    if name == "Unknown" and method == "none":
+        label = f"Unidentified Person (T{track_id})" if track_id is not None else "Unidentified Person"
+
     if uid:
         label = f"{uid} — {label}"
 
@@ -195,6 +199,7 @@ def draw_hud(frame: np.ndarray, camera_id: int = 0,
     cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
 
     ts    = datetime.now().strftime("%H:%M:%S")
-    title = f"CAM {camera_id} | {person_count} person(s) | {fps:.1f} FPS | {ts}"
+    live_status = "🔴 LIVE" if fps > 10 else ("🟠 LOW FPS" if fps > 0 else "⚫ OFFLINE")
+    title = f"{live_status} | CAM {camera_id} | {person_count} person(s) | {fps:.1f} FPS | {ts}"
     cv2.putText(frame, title, (12, 30),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (200, 200, 200), 1, cv2.LINE_AA)

@@ -79,9 +79,9 @@ class TrackState:
 # ─────────────────────────────────────────────
 #  Main camera loop
 # ─────────────────────────────────────────────
-def run(camera_index: int = None):
-    if camera_index is None:
-        camera_index = cfg.CAMERA_INDEX
+def run(camera_source=None):
+    if camera_source is None:
+        camera_source = cfg.CAMERA_INDEX
 
     caps    = init_pipeline()
     tracker = trk_module.PersonTracker(
@@ -94,12 +94,12 @@ def run(camera_index: int = None):
     thresholds = cfg.THRESHOLDS[cfg.DEFAULT_THRESHOLD_PROFILE]
     track_states: dict[int, TrackState] = {}
 
-    cap = cv2.VideoCapture(camera_index)
+    cap = cv2.VideoCapture(camera_source, cv2.CAP_FFMPEG)
     if not cap.isOpened():
-        logger.error("Cannot open camera index %d", camera_index)
+        logger.error("Cannot open camera source %s", camera_source)
         return
 
-    logger.info("Camera %d opened. Press Q to quit.", camera_index)
+    logger.info("Camera %s opened. Press Q to quit.", camera_source)
 
     frame_count = 0
     fps_counter = 0
@@ -124,8 +124,8 @@ def run(camera_index: int = None):
 
         # ── Detection ─────────────────────────────────────
         if not caps["yolo"]:
-            utils.draw_hud(frame, camera_id=camera_index, fps=fps_display)
-            cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_index}", frame)
+            utils.draw_hud(frame, camera_id=camera_source, fps=fps_display)
+            cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_source}", frame)
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
             continue
@@ -226,18 +226,18 @@ def run(camera_index: int = None):
 
         utils.draw_hud(
             frame,
-            camera_id=camera_index,
+            camera_id=camera_source,
             person_count=len(tracks),
             fps=fps_display,
         )
 
-        cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_index}", frame)
+        cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_source}", frame)
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
 
     cap.release()
     cv2.destroyAllWindows()
-    logger.info("Camera %d stopped.", camera_index)
+    logger.info("Camera %s stopped.", camera_source)
 
 
 if __name__ == "__main__":
@@ -245,5 +245,7 @@ if __name__ == "__main__":
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    idx = int(sys.argv[1]) if len(sys.argv) > 1 else cfg.CAMERA_INDEX
-    run(idx)
+    src = sys.argv[1] if len(sys.argv) > 1 else cfg.CAMERA_INDEX
+    if isinstance(src, str) and src.isdigit():
+        src = int(src)
+    run(src)

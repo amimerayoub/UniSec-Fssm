@@ -3,305 +3,424 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniSec v3 — Smart University Security System</title>
+  <title>UniSec v4 — Smart University Security</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css" />
-  <link rel="stylesheet" href="/static/style_v3.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style_v4.css" />
 </head>
 <body>
 
-  <!-- ══════════════ HEADER ══════════════ -->
+  <!-- ══════ HEADER ══════ -->
   <header class="header">
     <div class="header-inner">
       <div class="logo">
-        <span class="logo-icon">🔐</span>
-        <div class="logo-text">
-          <span class="logo-title">UniSec <span class="version-tag">v3</span></span>
-          <span class="logo-sub">Smart Access Control · Face + ReID + Tracking</span>
+        <div class="logo-mark">🔐</div>
+        <div>
+          <div class="logo-title">UniSec <span class="v-tag">v4</span></div>
+          <div class="logo-sub">AI Security · Face + ReID + Tracking</div>
         </div>
       </div>
-      <div class="header-status">
-        <span class="status-dot" id="system-status-dot"></span>
-        <span id="system-status-text">System Online</span>
-        <!-- v3 capability pills -->
-        <span class="cap-pill" id="cap-face" title="Face Recognition">👤 Face</span>
-        <span class="cap-pill" id="cap-reid" title="ReID Appearance">🕵️ ReID</span>
-        <span class="cap-pill" id="cap-track" title="DeepSORT Tracking">🔄 Track</span>
-        <!-- Detection pill -->
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-tab="main">📡 Live</button>
+        <button class="nav-tab" data-tab="addmember">➕ Add Member</button>
+        <button class="nav-tab" data-tab="cameras">📷 Cameras</button>
+        <button class="nav-tab" data-tab="alerts">🚨 Alerts</button>
+        <button class="nav-tab" data-tab="settings">⚙️ Settings</button>
+      </nav>
+      <div class="header-right">
         <span class="detect-pill" id="detect-pill">
           <span class="detect-dot" id="detect-dot"></span>
           <span id="detect-label">Initializing…</span>
         </span>
-        <span class="header-time" id="header-clock"></span>
+        <span class="header-time" id="header-clock">--:--:--</span>
       </div>
     </div>
   </header>
 
-  <!-- ══════════════ MAIN LAYOUT ══════════════ -->
-  <main class="main-grid">
+  <!-- ══════ MAIN TAB ══════ -->
+  <div class="tab-content active" id="tab-main">
+    <div class="main-grid">
 
-    <!-- ── LEFT COLUMN ── -->
-    <section class="col-left">
-
-      <!-- 📷 Live Camera Feed -->
-      <div class="card camera-card">
-        <div class="card-header">
-          <span class="card-icon">📷</span>
-          <h2 class="card-title">Live Camera — YOLOv8 + DeepSORT</h2>
-          <span class="badge badge-live" id="cam-badge">LIVE</span>
-        </div>
-
-        <div class="live-feed-wrap">
-          <img id="live-feed" src="/video" alt="Live camera feed" class="live-feed" />
-          <div class="camera-corners">
-            <span class="corner tl"></span><span class="corner tr"></span>
-            <span class="corner bl"></span><span class="corner br"></span>
+      <!-- LEFT -->
+      <section class="col-left">
+        <!-- Live Camera -->
+        <div class="card">
+          <div class="card-header">
+            <span>📷 Live Camera</span>
+            <div class="cam-controls">
+              <select id="cam-select" class="cam-select">
+                <option value="">Detecting cameras…</option>
+              </select>
+              <button class="btn-sm btn-green" id="btn-switch-cam">Switch</button>
+              <span class="badge badge-live" id="cam-badge">LIVE</span>
+            </div>
           </div>
-          <div class="feed-overlay">
-            <span class="feed-status-badge" id="feed-status-badge">🔍 Scanning…</span>
+          <div class="live-feed-wrap">
+            <img id="live-feed" src="/video" alt="Live feed" class="live-feed" />
+            <div class="corners">
+              <span class="c tl"></span><span class="c tr"></span>
+              <span class="c bl"></span><span class="c br"></span>
+            </div>
+            <div class="feed-overlay">
+              <span class="feed-badge" id="feed-badge">🔍 Scanning…</span>
+            </div>
+          </div>
+          <div class="det-bar" id="det-bar">
+            <div class="det-left">
+              <span class="det-dot" id="det-dot"></span>
+              <span id="det-text">Waiting…</span>
+            </div>
+            <span id="det-conf" class="det-conf"></span>
+          </div>
+
+          <!-- Live Recognition Panel -->
+          <div class="recog-panel">
+            <div class="recog-header">
+              <span>🧠 Live Recognition</span>
+              <span id="recog-count" class="mono-sm">0 person(s)</span>
+            </div>
+            <div id="recog-list" class="recog-list">
+              <div class="empty-msg">No persons in frame</div>
+            </div>
           </div>
         </div>
 
-        <div class="detection-bar" id="detection-bar">
-          <div class="det-indicator">
-            <span class="det-dot" id="det-dot"></span>
-            <span id="det-text">Waiting for camera…</span>
+        <!-- NFC Scanner -->
+        <div class="card">
+          <div class="card-header">
+            <span>💳 NFC Scanner</span>
+            <span class="badge badge-idle" id="nfc-badge">IDLE</span>
           </div>
-          <span class="det-conf" id="det-conf"></span>
-        </div>
-
-        <!-- v3.0 — Live recognized persons panel -->
-        <div class="recog-panel" id="recog-panel">
-          <div class="recog-header">
-            <span class="recog-title">🧠 Live Recognition</span>
-            <span class="recog-count" id="recog-count">0 person(s)</span>
+          <div class="nfc-anim" id="nfc-anim">
+            <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+            <div class="nfc-icon">📡</div>
           </div>
-          <div class="recog-list" id="recog-list">
-            <div class="recog-empty">No persons in frame</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 💳 NFC Scanner -->
-      <div class="card nfc-card">
-        <div class="card-header">
-          <span class="card-icon">💳</span>
-          <h2 class="card-title">NFC Scanner</h2>
-          <span class="badge badge-idle" id="nfc-badge">IDLE</span>
-        </div>
-
-        <div class="nfc-animation" id="nfc-animation">
-          <div class="nfc-ring r1"></div><div class="nfc-ring r2"></div>
-          <div class="nfc-ring r3"></div>
-          <div class="nfc-icon">📡</div>
-        </div>
-
-        <div class="input-group">
-          <label class="input-label" for="uid-input">Student UID</label>
-          <div class="input-wrapper">
+          <label class="field-label">Student UID</label>
+          <div class="input-wrap">
             <input type="text" id="uid-input" class="uid-input"
-                   placeholder="e.g. 2334449" autocomplete="off" spellcheck="false" />
-            <span class="input-icon">🔖</span>
+                   placeholder="e.g. 2334449" autocomplete="off" spellcheck="false"/>
+            <span class="input-sfx">🔖</span>
           </div>
-        </div>
-
-        <div class="quick-fill">
-          <span class="quick-label">Quick fill:</span>
-          <button class="chip" onclick="fillUID('2334449')">2334449</button>
-          <button class="chip" onclick="fillUID('299999')">299999</button>
-          <button class="chip" onclick="fillUID('3422252')">3422252</button>
-          <button class="chip chip-danger" onclick="fillUID('0000000')">Unknown</button>
-        </div>
-
-        <div class="nfc-locked-hint hidden" id="nfc-locked-hint">
-          <span id="nfc-locked-text">🎥 Stand in front of the camera to unlock NFC scan</span>
-        </div>
-
-        <button class="btn btn-accent" id="btn-scan" disabled>
-          <span class="btn-icon">📡</span> Scan NFC Card
-        </button>
-
-        <!-- v3: auto-fill from recognized persons -->
-        <div class="autofill-hint hidden" id="autofill-hint">
-          <span class="autofill-icon">👤</span>
-          <span id="autofill-text">Face recognized — </span>
-          <button class="autofill-btn" id="autofill-btn" onclick="applyAutofill()">Auto-fill UID</button>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- ── CENTER COLUMN ── -->
-    <section class="col-center">
-
-      <!-- 📊 Result Panel -->
-      <div class="card result-card" id="result-card">
-        <div class="card-header">
-          <span class="card-icon">📊</span>
-          <h2 class="card-title">Access Result</h2>
-          <span class="result-timestamp" id="result-timestamp">—</span>
-        </div>
-
-        <div class="result-idle" id="result-idle">
-          <div class="idle-icon">🛡️</div>
-          <p class="idle-text">Awaiting scan…</p>
-          <p class="idle-sub">Stand in front of the camera, then scan an NFC card.</p>
-        </div>
-
-        <div class="result-content hidden" id="result-content">
-          <div class="status-banner" id="status-banner">
-            <span class="status-banner-icon" id="status-icon"></span>
-            <span class="status-banner-text" id="status-text"></span>
+          <div class="quick-fill">
+            <span class="ql">Quick:</span>
+            <button class="chip" onclick="fillUID('2334449')">2334449</button>
+            <button class="chip" onclick="fillUID('299999')">299999</button>
+            <button class="chip" onclick="fillUID('3422252')">3422252</button>
+            <button class="chip chip-red" onclick="fillUID('0000000')">Unknown</button>
           </div>
-
-          <!-- Granted: student profile -->
-          <div class="student-info hidden" id="student-info">
-            <div class="student-avatar-wrap">
-              <img class="student-avatar" id="student-avatar" src="" alt="Student" />
-              <span class="avatar-badge" id="avatar-badge">✔</span>
-            </div>
-            <div class="student-details">
-              <div class="student-name" id="student-name"></div>
-              <div class="student-uid"  id="student-uid"></div>
-              <div class="student-meta" id="student-meta"></div>
-              <!-- v3: recognition method badge -->
-              <div class="recog-method-badge hidden" id="recog-method-badge"></div>
-            </div>
+          <div class="locked-hint hidden" id="locked-hint">
+            <span id="locked-text">🎥 Stand in front of camera to unlock NFC</span>
           </div>
-
-          <!-- Photo gallery -->
-          <div class="gallery-section hidden" id="gallery-section">
-            <div class="gallery-header">
-              <span class="gallery-title">📸 Registered Photos</span>
-              <span class="gallery-count" id="gallery-count">0 photos</span>
-            </div>
-            <div class="gallery-grid" id="gallery-grid"></div>
-          </div>
-
-          <!-- Denied -->
-          <div class="denied-info hidden" id="denied-info">
-            <div class="denied-icon">⚠️</div>
-            <div class="denied-uid" id="denied-uid"></div>
-            <div class="denied-msg">This UID is not registered in the student database.</div>
-            <div class="snapshot-label">📸 Intruder snapshot saved automatically</div>
-          </div>
-
-          <!-- No detection -->
-          <div class="no-detect-info hidden" id="no-detect-info">
-            <div class="no-detect-icon">🎥</div>
-            <div class="no-detect-msg" id="no-detect-msg"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 🌐 Browser Camera -->
-      <div class="card browser-cam-card">
-        <div class="card-header">
-          <span class="card-icon">🌐</span>
-          <h2 class="card-title">Browser Camera</h2>
-          <span class="badge badge-idle" id="bcam-badge">OFF</span>
-        </div>
-        <div class="bcam-viewport" id="bcam-viewport">
-          <video id="bcam-video" autoplay playsinline muted class="bcam-video"></video>
-          <canvas id="bcam-canvas" style="display:none;"></canvas>
-          <div class="bcam-placeholder" id="bcam-placeholder">
-            <div class="bcam-placeholder-icon">📵</div>
-            <div class="bcam-placeholder-text">Camera disabled</div>
-            <div class="bcam-placeholder-sub">Click "Enable Camera" to start</div>
-          </div>
-          <div class="camera-corners">
-            <span class="corner tl"></span><span class="corner tr"></span>
-            <span class="corner bl"></span><span class="corner br"></span>
-          </div>
-        </div>
-        <div class="bcam-status" id="bcam-status"></div>
-        <div class="bcam-actions">
-          <button class="btn btn-primary" id="btn-enable-cam">
-            <span class="btn-icon">📷</span> Enable Camera
+          <button class="btn btn-accent w100" id="btn-scan" disabled>
+            <span>📡</span> Scan NFC Card
           </button>
-          <button class="btn btn-capture" id="btn-capture" disabled>
-            <span class="btn-icon">📸</span> Capture Image
-          </button>
-        </div>
-        <div class="bcam-preview-wrap hidden" id="bcam-preview-wrap">
-          <div class="bcam-preview-header">
-            <span class="gallery-title">📸 Last Capture</span>
-            <span class="bcam-preview-ts" id="bcam-preview-ts"></span>
-          </div>
-          <img class="bcam-preview-img" id="bcam-preview-img" src="" alt="Captured frame"
-               onclick="openLightbox(this.src)" />
-          <div class="bcam-preview-actions">
-            <a class="bcam-download-btn" id="bcam-download-btn" href="#" download="capture.jpg">⬇ Download</a>
+          <div class="autofill-hint hidden" id="autofill-hint">
+            <span>👤</span>
+            <span id="autofill-text">Face recognized — </span>
+            <button class="autofill-btn" onclick="applyAutofill()">Auto-fill UID</button>
           </div>
         </div>
+      </section>
+
+      <!-- CENTER -->
+      <section class="col-center">
+        <!-- Result Card -->
+        <div class="card result-card" id="result-card">
+          <div class="card-header">
+            <span>📊 Access Result</span>
+            <span class="mono-sm" id="result-ts">—</span>
+          </div>
+          <div id="result-idle" class="result-idle">
+            <div class="idle-icon">🛡️</div>
+            <div class="idle-title">Awaiting scan…</div>
+            <div class="idle-sub">Stand in front of the camera, then scan your NFC card.</div>
+          </div>
+          <div id="result-content" class="hidden">
+            <div class="status-banner" id="status-banner">
+              <span id="status-icon"></span>
+              <span id="status-text"></span>
+            </div>
+            <div class="student-info hidden" id="student-info">
+              <div class="avatar-wrap">
+                <img class="student-avatar" id="student-avatar" src="" alt="Student" />
+                <span class="avatar-ok">✔</span>
+              </div>
+              <div class="student-details">
+                <div class="student-name" id="student-name"></div>
+                <div class="student-uid" id="student-uid"></div>
+                <div class="student-meta" id="student-meta"></div>
+                <div class="method-badge hidden" id="method-badge"></div>
+              </div>
+            </div>
+            <div class="gallery hidden" id="gallery">
+              <div class="gallery-hdr"><span>📸 Photos</span><span id="gallery-count"></span></div>
+              <div class="gallery-grid" id="gallery-grid"></div>
+            </div>
+            <div class="denied-info hidden" id="denied-info">
+              <div style="font-size:2.5rem">⚠️</div>
+              <div class="denied-uid" id="denied-uid"></div>
+              <div class="denied-msg">UID not registered in the system.</div>
+              <div class="snapshot-note">📸 Intruder snapshot saved automatically</div>
+            </div>
+            <div class="no-det hidden" id="no-det">
+              <div style="font-size:2.5rem">🎥</div>
+              <div id="no-det-msg"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Access Log -->
+        <div class="card">
+          <div class="card-header">
+            <span>📋 Access Log</span>
+            <button class="btn-sm" id="refresh-logs">↻ Refresh</button>
+          </div>
+          <div class="log-list" id="log-list">
+            <div class="empty-msg">Loading…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT -->
+      <section class="col-right">
+        <!-- System Capabilities -->
+        <div class="card">
+          <div class="card-header">
+            <span>🔧 Capabilities</span>
+            <button class="btn-sm" onclick="loadCapabilities()">↻</button>
+          </div>
+          <div id="caps-list" class="caps-list"><div class="empty-msg">Loading…</div></div>
+        </div>
+
+        <!-- Live Alerts -->
+        <div class="card">
+          <div class="card-header">
+            <span>🚨 Live Alerts</span>
+            <button class="btn-sm" id="clear-alerts">Clear</button>
+          </div>
+          <div class="alert-list" id="alert-list">
+            <div class="empty-msg">No alerts yet</div>
+          </div>
+        </div>
+
+        <!-- Students -->
+        <div class="card">
+          <div class="card-header"><span>👥 Students</span></div>
+          <div class="students-list" id="students-list">
+            <div class="empty-msg">Loading…</div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- ══════ ADD MEMBER TAB ══════ -->
+  <div class="tab-content hidden" id="tab-addmember">
+    <div class="addmember-grid">
+      <div class="card">
+        <div class="card-header"><span>➕ Add New Member</span></div>
+        <p class="section-desc">Capture face photos, fill in details, then register. The system will auto-train.</p>
+
+        <!-- Step 1: Info -->
+        <div class="step-block">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <div class="step-title">Member Information</div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="field-label">UID *</label>
+                <input type="text" id="new-uid" class="uid-input" placeholder="e.g. 1234567"/>
+              </div>
+              <div class="form-field">
+                <label class="field-label">Full Name *</label>
+                <input type="text" id="new-name" class="uid-input" placeholder="e.g. Ahmed Benali"/>
+              </div>
+              <div class="form-field">
+                <label class="field-label">Major</label>
+                <input type="text" id="new-major" class="uid-input" placeholder="Computer Science"/>
+              </div>
+              <div class="form-field">
+                <label class="field-label">Year</label>
+                <input type="text" id="new-year" class="uid-input" placeholder="3rd Year"/>
+              </div>
+              <div class="form-field">
+                <label class="field-label">Role</label>
+                <select id="new-role" class="uid-input">
+                  <option value="student">Student</option>
+                  <option value="teacher">Teacher</option>
+                  <option value="staff">Staff</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Capture -->
+        <div class="step-block">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <div class="step-title">Face Capture</div>
+            <div class="capture-viewport-wrap">
+              <video id="cap-video" autoplay playsinline muted class="capture-video"></video>
+              <canvas id="cap-canvas" style="display:none;"></canvas>
+              <div class="cap-placeholder" id="cap-placeholder">
+                <div style="font-size:3rem;opacity:0.3">📷</div>
+                <div style="color:var(--muted)">Click "Start Camera"</div>
+              </div>
+              <div class="cap-overlay">
+                <div class="face-guide"></div>
+              </div>
+              <div class="cap-counter" id="cap-counter" style="display:none">
+                <span id="cap-count">0</span> / <span id="cap-target">15</span>
+              </div>
+            </div>
+            <div class="cap-status" id="cap-status"></div>
+            <div class="cap-actions">
+              <button class="btn btn-primary" id="btn-start-cap">📷 Start Camera</button>
+              <button class="btn btn-green" id="btn-capture-frames" disabled>
+                🔴 Start Capture
+              </button>
+            </div>
+            <div class="capture-progress-wrap hidden" id="cap-progress-wrap">
+              <div class="capture-progress-bar" id="cap-progress-bar"></div>
+              <div class="cap-progress-label" id="cap-progress-label">0 / 15 frames</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3: Register -->
+        <div class="step-block">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <div class="step-title">Register & Train</div>
+            <div id="reg-summary" class="reg-summary hidden">
+              <span id="reg-captures">0 captures ready</span>
+            </div>
+            <button class="btn btn-accent w100" id="btn-register-member" disabled>
+              🧠 Register Member &amp; Start Training
+            </button>
+            <div id="reg-result" class="reg-result hidden"></div>
+          </div>
+        </div>
       </div>
+    </div>
+  </div>
 
-    </section>
-
-    <!-- ── RIGHT COLUMN ── -->
-    <section class="col-right">
-
-      <!-- 🔧 v3 Capabilities Panel -->
-      <div class="card caps-card" id="caps-card">
+  <!-- ══════ CAMERAS TAB ══════ -->
+  <div class="tab-content hidden" id="tab-cameras">
+    <div class="cameras-grid">
+      <div class="card">
         <div class="card-header">
-          <span class="card-icon">🔧</span>
-          <h2 class="card-title">System Capabilities</h2>
-          <button class="refresh-btn" onclick="loadCapabilities()" title="Refresh">↻</button>
+          <span>📷 Camera Management</span>
+          <button class="btn-sm btn-green" id="btn-detect-cams">🔍 Detect Cameras</button>
         </div>
-        <div class="caps-list" id="caps-list">
-          <div class="log-loading">Loading…</div>
+        <div id="camera-list" class="camera-list">
+          <div class="empty-msg">Click "Detect Cameras" to scan…</div>
+        </div>
+        <!-- RTSP section -->
+        <div class="rtsp-section">
+          <div class="section-title">Add IP Camera (RTSP)</div>
+          <div class="rtsp-form">
+            <input type="text" id="rtsp-url" class="uid-input" placeholder="rtsp://192.168.1.x:554/stream"/>
+            <input type="text" id="rtsp-label" class="uid-input" placeholder="Camera Label"/>
+            <button class="btn btn-primary" id="btn-add-rtsp">Add RTSP</button>
+          </div>
         </div>
       </div>
 
-      <!-- 🚨 Alert Panel -->
-      <div class="card alert-card">
+      <!-- Multi-camera feeds preview -->
+      <div class="card">
+        <div class="card-header"><span>📺 Camera Feeds</span></div>
+        <div class="feeds-grid" id="feeds-grid">
+          <div class="feed-item">
+            <div class="feed-label">Camera 0 (Primary)</div>
+            <img src="/video/0" class="feed-thumb" alt="cam0"
+                 onerror="this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'"/>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════ ALERTS TAB ══════ -->
+  <div class="tab-content hidden" id="tab-alerts">
+    <div class="alerts-grid">
+      <div class="card">
         <div class="card-header">
-          <span class="card-icon">🚨</span>
-          <h2 class="card-title">Live Alerts</h2>
-          <button class="clear-btn" id="clear-alerts">Clear</button>
+          <span>🚨 Alert History</span>
+          <button class="btn-sm" id="clear-alerts-full">Clear All</button>
         </div>
-        <div class="alert-list" id="alert-list">
-          <div class="no-alerts">No alerts yet</div>
+        <div class="alert-list-full" id="alert-list-full">
+          <div class="empty-msg">No alerts yet</div>
         </div>
       </div>
+      <!-- Intruder snapshots -->
+      <div class="card">
+        <div class="card-header"><span>🕵️ Intruder Snapshots</span></div>
+        <div id="intruder-grid" class="gallery-grid">
+          <div class="empty-msg">No snapshots yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-      <!-- 📋 Access Log -->
-      <div class="card log-card">
+  <!-- ══════ SETTINGS TAB ══════ -->
+  <div class="tab-content hidden" id="tab-settings">
+    <div class="settings-grid">
+
+      <!-- Telegram -->
+      <div class="card">
         <div class="card-header">
-          <span class="card-icon">📋</span>
-          <h2 class="card-title">Access Log</h2>
-          <button class="refresh-btn" id="refresh-logs">↻</button>
+          <span>✈️ Telegram Alerts</span>
+          <span class="badge" id="tg-status-badge">NOT CONFIGURED</span>
         </div>
-        <div class="log-list" id="log-list">
-          <div class="log-loading">Loading logs…</div>
+        <p class="section-desc">Send intruder alerts with snapshots to a Telegram chat.</p>
+        <div class="form-field">
+          <label class="field-label">Bot Token</label>
+          <input type="text" id="tg-token" class="uid-input" placeholder="123456789:AAAA…"/>
         </div>
+        <div class="form-field" style="margin-top:10px">
+          <label class="field-label">Chat ID</label>
+          <input type="text" id="tg-chatid" class="uid-input" placeholder="-100xxxxxxxxx or @channel"/>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button class="btn btn-primary" id="btn-tg-save">💾 Save</button>
+          <button class="btn btn-sm" id="btn-tg-test" style="flex:1">🧪 Test Connection</button>
+        </div>
+        <div id="tg-result" class="reg-result hidden" style="margin-top:10px"></div>
       </div>
 
-      <!-- 👥 Registered Students -->
-      <div class="card students-card">
-        <div class="card-header">
-          <span class="card-icon">👥</span>
-          <h2 class="card-title">Registered Students</h2>
+      <!-- Training -->
+      <div class="card">
+        <div class="card-header"><span>🧠 Training</span></div>
+        <p class="section-desc">Manually trigger face encoding and ReID training from assets/.</p>
+        <div class="caps-list" id="train-stats"><div class="empty-msg">Loading…</div></div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button class="btn btn-primary" id="btn-retrain">🔄 Retrain System</button>
+          <button class="btn btn-sm" id="btn-reload-faces" style="flex:1">⚡ Reload Faces Only</button>
         </div>
-        <div class="students-list" id="students-list">
-          <div class="log-loading">Loading…</div>
-        </div>
+        <div id="train-result" class="reg-result hidden" style="margin-top:10px"></div>
       </div>
 
-    </section>
-  </main>
+      <!-- Camera Settings -->
+      <div class="card">
+        <div class="card-header"><span>⚙️ Camera Settings</span></div>
+        <div class="caps-list" id="settings-caps"><div class="empty-msg">Loading…</div></div>
+      </div>
+
+    </div>
+  </div>
 
   <!-- Lightbox -->
   <div class="lightbox hidden" id="lightbox" onclick="closeLightbox()">
     <div class="lightbox-inner" onclick="event.stopPropagation()">
-      <img id="lightbox-img" src="" alt="Photo" />
-      <button class="lightbox-close" onclick="closeLightbox()">✕</button>
+      <img id="lightbox-img" src="" alt="Photo"/>
+      <button class="lb-close" onclick="closeLightbox()">✕</button>
     </div>
   </div>
 
-  <script src="/static/script.js"></script>
-  <script src="/static/script_v3.js"></script>
+  <script src="/static/script_v4.js"></script>
 </body>
 </html>
