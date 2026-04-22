@@ -1,0 +1,22 @@
+{
+  "students": [
+    {
+      "name": "Amimer Ayoub",
+      "uid": "2334449",
+      "major": "Computer Science",
+      "year": "3rd Year"
+    },
+    {
+      "name": "Ait Baissa Abdelkhalek",
+      "uid": "299999",
+      "major": "Electrical Engineering",
+      "year": "2nd Year"
+    },
+    {
+      "name": "Rida Momnaoui",
+      "uid": "3422252",
+      "major": "Cybersecurity",
+      "year": "4th Year"
+    }
+  ]
+}
