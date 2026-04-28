@@ -7,6 +7,7 @@
 ============================================================
 """
 
+import os
 import time
 import logging
 import threading
@@ -21,26 +22,63 @@ class CameraManager:
         self.active_stream = None
         self.lock = threading.Lock()
         
-        # Auto detect on start
-        self._detect_usb_cameras()
+        # Keep startup quiet on PCs without an accessible webcam.
+        # Manual detection remains available via /api/v1/cameras/detect.
+        if os.getenv("AUTO_DETECT_CAMERAS", "false").lower() in {"1", "true", "yes", "on"}:
+            self._detect_usb_cameras()
+        self._add_configured_cameras()
+
+    def _configured_indices(self):
+        raw = os.getenv("CAMERA_INDICES", os.getenv("CAMERA_INDEX", "0"))
+        sources = []
+        for token in raw.split(","):
+            token = token.strip()
+            if not token:
+                continue
+            try:
+                sources.append(int(token))
+            except ValueError:
+                sources.append(token)
+        return sources or [0]
+
+    def _add_configured_cameras(self):
+        for source in self._configured_indices():
+            cam_id = str(source)
+            if cam_id in self.cameras:
+                continue
+            self.cameras[cam_id] = {
+                "id": cam_id,
+                "source": source,
+                "type": "usb" if isinstance(source, int) else "ip",
+                "label": f"Configured Camera {cam_id}",
+                "working": False,
+            }
         
     def _detect_usb_cameras(self):
         import cv2
         for i in range(5):
-            cap = cv2.VideoCapture(i)
-            if cap.isOpened():
-                ret, _ = cap.read()
-                if ret:
-                    cam_id = str(i)
-                    self.cameras[cam_id] = {
-                        "id": cam_id,
-                        "source": i,
-                        "type": "usb",
-                        "label": f"Camera {i} (USB)",
-                        "working": True
-                    }
-                    logger.info("camera detected: %s", cam_id)
-                cap.release()
+            try:
+                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+                cap = cv2.VideoCapture(i, backend)
+                if cap.isOpened():
+                    ret, _ = cap.read()
+                    if ret:
+                        cam_id = str(i)
+                        self.cameras[cam_id] = {
+                            "id": cam_id,
+                            "source": i,
+                            "type": "usb",
+                            "label": f"Camera {i} (USB)",
+                            "working": True
+                        }
+                        logger.info("camera detected: %s", cam_id)
+                    cap.release()
+            except Exception as e:
+                logger.debug("USB camera %d probe failed: %s", i, e)
+                try:
+                    cap.release()
+                except Exception:
+                    pass
 
     def add_camera(self, source, label=None):
         import cv2
@@ -103,10 +141,13 @@ class CameraManager:
             try:
                 self.active_stream = VideoStream(source)
                 self.active_id = cam_id
+                self.cameras[cam_id]["working"] = True
                 logger.info("camera connected: %s", cam_id)
                 return True
             except Exception as e:
                 logger.error("camera failed to start: %s, error: %s", cam_id, e)
+                self.active_stream = None
+                self.active_id = None
                 self.cameras[cam_id]["working"] = False
                 return False
 

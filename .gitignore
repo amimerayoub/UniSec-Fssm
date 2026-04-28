@@ -22,3 +22,21 @@ reid_embeddings.pkl
 # Model/cache artifacts
 .torch_cache/
 yolov8n.pt
+models/
+*.caffemodel
+*.prototxt
+
+# Binaries & Temporary Scripts
+cloudflared.exe
+fix_app*.py
+debug_capture.py
+capture_fixed.py
+self_learning.py
+
+# Database temp files
+*.db-shm
+*.db-wal
+
+# OS files
+.DS_Store
+Thumbs.db

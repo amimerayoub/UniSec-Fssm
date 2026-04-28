@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniSec FSSM - Student Registration</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, Segoe UI, Arial, sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #07111f; color: #e8eef7; display: grid; place-items: center; }
+    main { width: min(920px, calc(100vw - 32px)); display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px; }
+    section { background: #0d1b2d; border: 1px solid #1d314d; border-radius: 8px; padding: 24px; box-shadow: 0 24px 80px rgba(0,0,0,.28); }
+    h1 { margin: 0 0 10px; font-size: 30px; letter-spacing: 0; }
+    p { color: #9fb1ca; line-height: 1.55; margin: 0; }
+    label { display: block; margin: 14px 0 6px; color: #b8c7db; font-size: 14px; }
+    input { width: 100%; box-sizing: border-box; border: 1px solid #27405f; background: #091525; color: #fff; border-radius: 6px; padding: 12px 13px; outline: none; }
+    input:focus { border-color: #32b7ff; box-shadow: 0 0 0 3px rgba(50,183,255,.14); }
+    button { margin-top: 18px; width: 100%; border: 0; border-radius: 6px; padding: 13px 16px; font-weight: 700; background: #16c784; color: #06111c; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { margin-top: 14px; min-height: 22px; color: #9fb1ca; }
+    .error { color: #ff8a8a; }
+    .ok { color: #74f0b7; }
+    .hint-list { display: grid; gap: 12px; margin-top: 24px; }
+    .hint { border-left: 3px solid #32b7ff; padding-left: 12px; color: #c9d6e8; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <h1>UniSec FSSM</h1>
+      <p>Register the student first. After validation, the system opens the camera capture page to build the face dataset.</p>
+      <div class="hint-list">
+        <div class="hint">Student ID and CNE must be unique.</div>
+        <div class="hint">Email is optional.</div>
+        <div class="hint">Capture will save accepted face frames under the student UID.</div>
+      </div>
+    </section>
+
+    <section>
+      <form id="form">
+        <label for="full_name">Full name</label>
+        <input id="full_name" name="full_name" autocomplete="name" required />
+
+        <label for="student_id">Student ID</label>
+        <input id="student_id" name="student_id" autocomplete="off" required />
+
+        <label for="cne">CNE</label>
+        <input id="cne" name="cne" autocomplete="off" placeholder="G123456789" required />
+
+        <label for="specialty">Specialty / department</label>
+        <input id="specialty" name="specialty" required />
+
+        <label for="email">Email optional</label>
+        <input id="email" name="email" type="email" autocomplete="email" />
+
+        <button id="submit" type="submit">Register and continue</button>
+        <div id="status" class="status"></div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("form");
+    const submit = document.getElementById("submit");
+    const statusBox = document.getElementById("status");
+
+    function setStatus(message, cls = "") {
+      statusBox.textContent = message;
+      statusBox.className = `status ${cls}`;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      setStatus("Registering student...");
+
+      const payload = Object.fromEntries(new FormData(form).entries());
+      try {
+        const res = await fetch("/api/v1/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const details = data.errors ? Object.values(data.errors).join(" ") : "";
+          setStatus(`${data.message || "Registration failed."} ${details}`, "error");
+          return;
+        }
+        setStatus("Registration complete. Opening camera capture...", "ok");
+        window.location.href = data.redirect_url;
+      } catch (err) {
+        setStatus(`Network error: ${err.message}`, "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

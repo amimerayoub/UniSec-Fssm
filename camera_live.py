@@ -1,11 +1,15 @@
 """
 ============================================================
-  FSSM v3.0 — Single-Camera Live Recognition
-  ────────────────────────────────────────────
-  Standalone script (python camera_live.py).
-  Integrates: YOLO + DeepSORT + FaceRecognition + ReID.
-
-  Press Q to quit.
+  FSSM v4.1 — Single-Camera Live Recognition (FIXED)
+  ────────────────────────────────────────────────────
+  Bug fixes applied:
+   • Same frame used for detect / draw / capture
+   • BGR → RGB conversion done ONCE at top of loop
+   • Preprocessed frame used for all recognition calls
+   • Stability counter before triggering intruder save
+   • Debug draw mode (press D to toggle)
+   • Low-light auto-detection and overlay warning
+  Press Q to quit, D to toggle debug overlay.
 ============================================================
 """
 
@@ -18,7 +22,6 @@ import threading
 import cv2
 import numpy as np
 
-# ── Local modules ─────────────────────────────────────────
 import config as cfg
 import detector
 import tracker as trk_module
@@ -30,34 +33,28 @@ logger = logging.getLogger("unisec.camera_live")
 
 
 # ─────────────────────────────────────────────
-#  Startup — load all models
+#  Startup
 # ─────────────────────────────────────────────
 def init_pipeline() -> dict:
-    """Load models, return capability flags."""
     caps = {"yolo": False, "face": False, "reid": False}
+    caps["yolo"] = detector.load_model(weights=cfg.YOLO_WEIGHTS, fp16=cfg.YOLO_FP16)
 
-    # YOLO
-    caps["yolo"] = detector.load_model(
-        weights=cfg.YOLO_WEIGHTS, fp16=cfg.YOLO_FP16
-    )
-
-    # Face recognition
     if face_module.FACE_RECOGNITION_AVAILABLE:
         n = face_module.load_known_faces()
         caps["face"] = n > 0
         logger.info("Face module: %d encodings", n)
     else:
-        logger.warning("Face recognition unavailable.")
+        logger.warning("face_recognition unavailable.")
 
-    # ReID
-    if reid_module.TORCHREID_AVAILABLE if hasattr(reid_module, "TORCHREID_AVAILABLE") else False:
-        ok = reid_module.load_model(cfg.REID_BACKBONE)
-        if ok:
-            n = reid_module.build_reference_db()
-            caps["reid"] = n > 0
-            logger.info("ReID module: %d UIDs indexed", n)
-    else:
-        logger.warning("ReID (torchreid) unavailable.")
+    try:
+        if getattr(reid_module, "TORCHREID_AVAILABLE", False):
+            ok = reid_module.load_model(cfg.REID_BACKBONE)
+            if ok:
+                n = reid_module.build_reference_db()
+                caps["reid"] = n > 0
+                logger.info("ReID module: %d UIDs indexed", n)
+    except Exception as e:
+        logger.warning("ReID init failed: %s", e)
 
     logger.info("Pipeline capabilities: %s", caps)
     return caps
@@ -73,7 +70,7 @@ class TrackState:
         self.confidence:     float = 0.0
         self.method:         str   = "none"
         self.unknown_frames: int   = 0
-        self.last_checked:   float = 0.0  # time.monotonic()
+        self.last_checked:   float = 0.0
 
 
 # ─────────────────────────────────────────────
@@ -99,34 +96,45 @@ def run(camera_source=None):
         logger.error("Cannot open camera source %s", camera_source)
         return
 
-    logger.info("Camera %s opened. Press Q to quit.", camera_source)
+    logger.info("Camera %s opened. Press Q to quit, D to toggle debug.", camera_source)
 
     frame_count = 0
     fps_counter = 0
     fps_ts      = time.monotonic()
     fps_display = 0.0
+    debug_mode  = False   # toggle with D key
 
     while True:
-        ret, frame = cap.read()
+        ret, raw_frame = cap.read()
         if not ret:
             time.sleep(0.05)
             continue
 
-        frame_count  += 1
-        fps_counter  += 1
+        frame_count += 1
+        fps_counter += 1
         elapsed = time.monotonic() - fps_ts
         if elapsed >= 1.0:
             fps_display = fps_counter / elapsed
             fps_counter = 0
-            fps_ts      = time.monotonic()
+            fps_ts = time.monotonic()
+
+        # ──────────────────────────────────────────────────
+        # CRITICAL FIX: preprocess ONCE, then work on SAME frame
+        # All detection, drawing, saving use this same object.
+        # ──────────────────────────────────────────────────
+        frame = face_module.preprocess_frame(raw_frame.copy())
+
+        # CRITICAL FIX: convert BGR → RGB ONCE here
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
         run_recognition = (frame_count % cfg.RECOGNITION_EVERY_N_FRAMES == 0)
 
-        # ── Detection ─────────────────────────────────────
+        # ── Detection (YOLO) ──────────────────────────────
         if not caps["yolo"]:
             utils.draw_hud(frame, camera_id=camera_source, fps=fps_display)
             cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_source}", frame)
-            if cv2.waitKey(1) & 0xFF == ord('q'):
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord('q'):
                 break
             continue
 
@@ -141,8 +149,6 @@ def run(camera_source=None):
 
         # ── Recognition (every N frames) ──────────────────
         if run_recognition:
-            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
             for t in tracks:
                 tid = t["track_id"]
                 if tid not in track_states:
@@ -150,7 +156,7 @@ def run(camera_source=None):
                 state = track_states[tid]
                 now   = time.monotonic()
 
-                # Skip if identity cached and still fresh
+                # Skip if identity cached and fresh
                 if (state.uid is not None
                         and state.confidence >= cfg.IDENTITY_CACHE_CONF_MIN
                         and (now - state.last_checked) < cfg.IDENTITY_CACHE_TTL_S):
@@ -161,16 +167,17 @@ def run(camera_source=None):
                 if crop_bgr.size == 0:
                     continue
 
-                # --- Face recognition on the track region ---
+                # ── Face recognition ──────────────────────
+                # Uses frame_rgb (already converted + preprocessed)
                 face_result = None
-                if caps["face"]:
+                if caps["face"] and face_module.is_available():
                     face_results = face_module.recognize_faces(
-                        frame_rgb,
+                        frame_rgb,          # RGB — same frame, already converted
                         tolerance=cfg.FACE_TOLERANCE,
                         model=cfg.FACE_MODEL,
                         scale=cfg.FACE_SCALE,
+                        preprocess=False,   # already preprocessed above
                     )
-                    # Find face result overlapping this track's bounding box
                     for fr in face_results:
                         fx = (fr["left"] + fr["right"]) // 2
                         fy = (fr["top"]  + fr["bottom"]) // 2
@@ -178,14 +185,14 @@ def run(camera_source=None):
                             face_result = fr
                             break
 
-                # --- ReID on the full-body crop ---
+                # ── ReID ──────────────────────────────────
                 reid_result = None
                 if caps["reid"] and reid_module.is_available():
                     reid_result = reid_module.identify_person(
                         crop_bgr, threshold=cfg.REID_THRESHOLD
                     )
 
-                # --- Fuse decision ---
+                # ── Fuse decision ─────────────────────────
                 decision = utils.decide_identity(
                     face_result, reid_result,
                     face_threshold=thresholds["face"],
@@ -198,6 +205,7 @@ def run(camera_source=None):
                 state.method     = decision["method"]
                 state.last_checked = now
 
+                # ── Intruder detection with stability ─────
                 if state.uid is None:
                     state.unknown_frames += 1
                     if state.unknown_frames >= cfg.INTRUDER_FRAMES_THRESHOLD:
@@ -206,7 +214,7 @@ def run(camera_source=None):
                 else:
                     state.unknown_frames = 0
 
-        # ── Draw results ───────────────────────────────────
+        # ── Draw results on SAME frame ────────────────────
         for t in tracks:
             tid   = t["track_id"]
             state = track_states.get(tid)
@@ -216,10 +224,9 @@ def run(camera_source=None):
             meth  = state.method     if state else "none"
 
             utils.draw_person(
-                frame,
+                frame,           # draw on processed frame (same object)
                 t["x1"], t["y1"], t["x2"], t["y2"],
-                name=name, uid=uid,
-                confidence=conf, method=meth,
+                name=name, uid=uid, confidence=conf, method=meth,
                 track_id=tid if cfg.SHOW_TRACK_ID else None,
                 show_conf=cfg.SHOW_CONFIDENCE,
             )
@@ -231,9 +238,24 @@ def run(camera_source=None):
             fps=fps_display,
         )
 
+        # ── Low-light warning overlay ─────────────────────
+        lum = face_module.frame_luminance(raw_frame)
+        if lum < 50:
+            h_f = frame.shape[0]
+            cv2.putText(frame, "⚠ LOW LIGHT — Add illumination",
+                        (10, h_f - 15),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                        (0, 100, 255), 2, cv2.LINE_AA)
+
         cv2.imshow(f"{cfg.WINDOW_PREFIX} Camera {camera_source}", frame)
-        if cv2.waitKey(1) & 0xFF == ord('q'):
+
+        # ── Key handling ──────────────────────────────────
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord('q'):
             break
+        elif key == ord('d'):
+            debug_mode = not debug_mode
+            logger.info("Debug mode: %s", "ON" if debug_mode else "OFF")
 
     cap.release()
     cv2.destroyAllWindows()

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniSec — Dashboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #07111f; color: #e8eef7; font-family: Segoe UI, Arial, sans-serif; }
+    header { position: sticky; top: 0; z-index: 2; background: #0d1b2d; border-bottom: 1px solid #203754; padding: 14px 22px; display: flex; justify-content: space-between; align-items: center; }
+    h1 { margin: 0; font-size: 22px; }
+    main { padding: 22px; display: grid; gap: 18px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .card, section { background: #0d1b2d; border: 1px solid #203754; border-radius: 8px; padding: 16px; }
+    .metric { color: #9fb1ca; font-size: 13px; }
+    .value { margin-top: 8px; font-size: 28px; font-weight: 800; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border-bottom: 1px solid #203754; padding: 10px 8px; text-align: left; vertical-align: middle; }
+    th { color: #9fb1ca; font-weight: 600; }
+    button, a.btn { border: 0; border-radius: 6px; padding: 9px 14px; font-weight: 700; background: #32b7ff; color: #06111c; cursor: pointer; text-decoration: none; display: inline-block; font-size: 13px; }
+    button.danger { background: #ff6b6b; }
+    button.success { background: #16c784; }
+    button.secondary, a.secondary { background: #223853; color: #e8eef7; }
+    .muted { color: #9fb1ca; }
+    .status-active { color: #16c784; }
+    .status-revoked { color: #ff6b6b; }
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 100; place-items: center; }
+    .modal-overlay.active { display: grid; }
+    .modal { background: #0d1b2d; border: 1px solid #203754; border-radius: 10px; padding: 24px; width: min(500px, calc(100vw - 32px)); max-height: 90vh; overflow-y: auto; }
+    .modal h2 { margin: 0 0 16px; }
+    .modal label { display: block; margin: 10px 0 4px; color: #c9d6e8; font-size: 14px; }
+    .modal input, .modal select { width: 100%; box-sizing: border-box; border: 1px solid #27405f; background: #091525; color: #fff; border-radius: 6px; padding: 10px 12px; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+    .modal-actions button { flex: 1; }
+    @media (max-width: 800px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>UniSec Dashboard</h1>
+    <div>
+      <span class="muted">Welcome, {{ admin }}</span>
+      <a href="/register" class="btn success">+ Register</a>
+      <a href="/admin/logout" class="btn secondary">Logout</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="cards">
+      <div class="card"><div class="metric">Total Users</div><div class="value" id="m-users">0</div></div>
+      <div class="card"><div class="metric">Present Today</div><div class="value" id="m-present">0</div></div>
+      <div class="card"><div class="metric">Unknown Today</div><div class="value" id="m-unknown">0</div></div>
+      <div class="card"><div class="metric">Alerts Today</div><div class="value" id="m-alerts">0</div></div>
+    </div>
+
+    <section>
+      <div class="toolbar">
+        <button onclick="refreshAll()">Refresh</button>
+        <button onclick="retrain()">Retrain Model</button>
+        <a href="/register" class="btn success">+ Register New Person</a>
+        <button onclick="exportCSV()">Export CSV</button>
+      </div>
+      <div id="system" class="muted">Loading...</div>
+    </section>
+
+    <section>
+      <h2 style="margin:0 0 12px">Manage Persons</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>UID</th>
+            <th>Name</th>
+            <th>CNE</th>
+            <th>Major</th>
+            <th>Status</th>
+            <th>Last Seen</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="users"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div class="modal-overlay" id="manage-modal">
+    <div class="modal">
+      <h2 id="modal-title">Manage Person</h2>
+      <input type="hidden" id="m-uid" />
+      <label>Name</label>
+      <input id="m-name" />
+      <label>CNE</label>
+      <input id="m-cne" />
+      <label>Major</label>
+      <input id="m-major" />
+      <label>Year</label>
+      <input id="m-year" />
+      <label>Role</label>
+      <select id="m-role">
+        <option value="student">Student</option>
+        <option value="teacher">Teacher</option>
+        <option value="staff">Staff</option>
+        <option value="admin">Admin</option>
+      </select>
+      <label>Status</label>
+      <select id="m-status">
+        <option value="active">Active</option>
+        <option value="revoked">Revoked</option>
+        <option value="suspended">Suspended</option>
+      </select>
+      <div class="modal-actions">
+        <button class="secondary" onclick="closeModal()">Cancel</button>
+        <button class="success" onclick="savePerson()">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function api(url, options = {}) {
+      const res = await fetch(url, options);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    function cells(values) {
+      return values.map(v => `<td>${v ?? ""}</td>`).join("");
+    }
+
+    async function refreshAll() {
+      const data = await api("/api/v1/admin/dashboard");
+      const s = data.stats;
+      document.getElementById("m-users").textContent = s.registered_users;
+      document.getElementById("m-present").textContent = s.present_today;
+      document.getElementById("m-unknown").textContent = s.unknown_detections_today;
+      document.getElementById("m-alerts").textContent = s.alerts_today;
+      document.getElementById("system").textContent =
+        `CPU ${data.system.cpu_percent ?? "N/A"}% | Memory ${data.system.memory_percent ?? "N/A"}% | Storage ${(data.system.storage_bytes / 1048576).toFixed(1)} MB`;
+
+      document.getElementById("users").innerHTML = data.users.map(u => {
+        const statusClass = u.status === "active" ? "status-active" : "status-revoked";
+        return `<tr>
+          ${cells([u.uid, u.name, u.cne || "", u.major || "", `<span class="${statusClass}">${u.status}</span>`, u.last_seen || ""])}
+          <td>
+            <button onclick="openManage('${u.uid}')">Manage</button>
+            <button class="danger" onclick="deleteUser('${u.uid}')">Delete</button>
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    function openManage(uid) {
+      fetch(`/api/v1/students/${encodeURIComponent(uid)}`)
+        .then(r => r.json())
+        .then(u => {
+          document.getElementById("m-uid").value = u.uid;
+          document.getElementById("m-name").value = u.name || "";
+          document.getElementById("m-cne").value = u.cne || "";
+          document.getElementById("m-major").value = u.major || "";
+          document.getElementById("m-year").value = u.year || "";
+          document.getElementById("m-role").value = u.role || "student";
+          document.getElementById("m-status").value = u.status || "active";
+          document.getElementById("manage-modal").classList.add("active");
+        });
+    }
+
+    function closeModal() {
+      document.getElementById("manage-modal").classList.remove("active");
+    }
+
+    async function savePerson() {
+      const uid = document.getElementById("m-uid").value;
+      const body = {
+        name: document.getElementById("m-name").value,
+        cne: document.getElementById("m-cne").value,
+        major: document.getElementById("m-major").value,
+        year: document.getElementById("m-year").value,
+        role: document.getElementById("m-role").value,
+        status: document.getElementById("m-status").value,
+      };
+      await api(`/api/v1/students/${encodeURIComponent(uid)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      closeModal();
+      await refreshAll();
+    }
+
+    async function deleteUser(uid) {
+      if (!confirm(`Delete user ${uid}? This removes all data, images, and caches.`)) return;
+      await api(`/api/v1/admin/students/${encodeURIComponent(uid)}`, { method: "DELETE" });
+      await refreshAll();
+    }
+
+    async function retrain() {
+      await api("/api/v1/admin/train", { method: "POST" });
+      alert("Training started.");
+    }
+
+    function exportCSV() {
+      window.location.href = "/api/v1/students/export";
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 10000);
+  </script>
+</body>
+</html>

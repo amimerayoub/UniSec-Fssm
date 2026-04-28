@@ -40,7 +40,8 @@ YOLO_IMGSZ   = _env_int("YOLO_IMGSZ", 640)
 YOLO_FP16    = _env_bool("YOLO_FP16", False)
 
 # ── Camera ────────────────────────────────────────────────
-CAMERA_INDEX   = os.getenv("CAMERA_INDEX", "http://192.168.1.106:8080/video")
+CAMERA_INDEX   = os.getenv("CAMERA_INDEX", "0")
+AUTO_START_CAMERA = _env_bool("AUTO_START_CAMERA", False)
 _raw_indices   = os.getenv("CAMERA_INDICES", str(CAMERA_INDEX))
 CAMERA_INDICES = []
 for token in _raw_indices.split(","):
@@ -62,6 +63,7 @@ FACE_SCALE     = _env_float("FACE_SCALE", 0.25)
 # ── Re-identification ─────────────────────────────────────
 REID_BACKBONE  = os.getenv("REID_BACKBONE", "osnet_x1_0")
 REID_THRESHOLD = _env_float("REID_THRESHOLD", 0.70)
+REID_LOAD_ASYNC = _env_bool("REID_LOAD_ASYNC", True)
 
 # ── DeepSORT ──────────────────────────────────────────────
 DEEPSORT_MAX_AGE          = _env_int("DEEPSORT_MAX_AGE", 30)

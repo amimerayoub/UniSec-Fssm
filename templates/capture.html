@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniSec FSSM - Face Capture</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, Segoe UI, Arial, sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #07111f; color: #e8eef7; display: grid; place-items: center; }
+    main { width: min(980px, calc(100vw - 32px)); display: grid; grid-template-columns: 1.3fr .8fr; gap: 22px; }
+    section { background: #0d1b2d; border: 1px solid #1d314d; border-radius: 8px; padding: 22px; box-shadow: 0 24px 80px rgba(0,0,0,.28); }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: 0; }
+    p { margin: 0; color: #9fb1ca; line-height: 1.55; }
+    .video-wrap { position: relative; margin-top: 18px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; background: #050b13; border: 1px solid #203754; }
+    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+    .guide { position: absolute; inset: 14%; border: 2px solid rgba(50,183,255,.75); border-radius: 50%; pointer-events: none; }
+    .counter { position: absolute; top: 12px; right: 12px; padding: 7px 10px; border-radius: 6px; background: rgba(0,0,0,.55); font-weight: 700; }
+    button { border: 0; border-radius: 6px; padding: 12px 15px; font-weight: 700; background: #32b7ff; color: #06111c; cursor: pointer; }
+    button.secondary { background: #223853; color: #e8eef7; }
+    button.success { background: #16c784; color: #06111c; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .progress { margin-top: 16px; height: 10px; background: #091525; border-radius: 999px; overflow: hidden; border: 1px solid #243a56; }
+    .bar { width: 0%; height: 100%; background: #16c784; transition: width .2s ease; }
+    .status { min-height: 24px; margin-top: 14px; color: #9fb1ca; }
+    .ok { color: #74f0b7; }
+    .warn { color: #ffd27a; }
+    .err { color: #ff8a8a; }
+    .meta { display: grid; gap: 10px; margin-top: 18px; }
+    .meta div { border: 1px solid #223853; border-radius: 6px; padding: 10px 12px; color: #c9d6e8; }
+    .small { font-size: 13px; color: #8da0b9; margin-top: 14px; }
+    @media (max-width: 780px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <h1>Face dataset capture</h1>
+      <p>Allow camera access, keep one face visible, and wait until enough good frames are saved.</p>
+
+      <div class="video-wrap">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="guide"></div>
+        <div class="counter"><span id="count">0</span> / <span id="target">15</span></div>
+      </div>
+
+      <canvas id="canvas" hidden></canvas>
+      <div class="progress"><div id="bar" class="bar"></div></div>
+      <div id="status" class="status">Camera is not started.</div>
+
+      <div class="actions">
+        <button id="start">Start camera</button>
+        <button id="capture" class="success" disabled>Capture frames</button>
+        <button id="finish" class="secondary" disabled>Finish and train</button>
+      </div>
+    </section>
+
+    <section>
+      <h1>Student</h1>
+      <div class="meta">
+        <div><strong>UID:</strong> <span id="uid">{{ uid }}</span></div>
+        <div><strong>Name:</strong> <span id="name">{{ name }}</span></div>
+      </div>
+      <p class="small">Feedback can be: Face detected, move closer, low light, no face, or low quality. Training starts after finalization.</p>
+      <p class="small"><a href="/" style="color:#74d2ff">Open dashboard</a></p>
+    </section>
+  </main>
+
+  <script>
+    const uid = "{{ uid }}";
+    const name = "{{ name }}";
+    const target = 15;
+    let stream = null;
+    let running = false;
+    let saved = 0;
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const startBtn = document.getElementById("start");
+    const captureBtn = document.getElementById("capture");
+    const finishBtn = document.getElementById("finish");
+    const statusBox = document.getElementById("status");
+    const countBox = document.getElementById("count");
+    const bar = document.getElementById("bar");
+
+    function setStatus(message, cls = "") {
+      statusBox.textContent = message;
+      statusBox.className = `status ${cls}`;
+    }
+
+    function updateProgress(value) {
+      saved = value;
+      countBox.textContent = saved;
+      bar.style.width = `${Math.min(100, saved / target * 100)}%`;
+      finishBtn.disabled = saved < 5;
+    }
+
+    startBtn.addEventListener("click", async () => {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+        video.srcObject = null;
+        captureBtn.disabled = true;
+        setStatus("Camera stopped.");
+        startBtn.textContent = "Start camera";
+        return;
+      }
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setStatus("Camera unavailable on HTTP. Use HTTPS or server capture.", "err");
+          return;
+        }
+        setStatus("Requesting camera permission...");
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        captureBtn.disabled = false;
+        startBtn.textContent = "Stop camera";
+        setStatus("Face detected check ready. Click capture.", "ok");
+      } catch (err) {
+        const msg = err.name === "NotAllowedError"
+          ? "Camera permission denied."
+          : err.name === "NotFoundError"
+            ? "Camera not found."
+            : `Camera error: ${err.message}`;
+        setStatus(msg, "err");
+      }
+    });
+
+    captureBtn.addEventListener("click", async () => {
+      if (!stream || running) return;
+      running = true;
+      captureBtn.disabled = true;
+      setStatus("Capturing frames...");
+
+      while (running && saved < target) {
+        await new Promise(resolve => setTimeout(resolve, 420));
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        const ctx = canvas.getContext("2d");
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+        ctx.restore();
+
+        const image = canvas.toDataURL("image/jpeg", 0.88);
+        try {
+          const res = await fetch("/api/v1/members/capture", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ uid, image }),
+          });
+          const data = await res.json();
+          updateProgress(data.total_captures || saved);
+
+          if (data.status === "saved") setStatus(data.message || "Face detected. Frame saved.", "ok");
+          else if (data.status === "no_face") setStatus(data.message || "No face detected.", "warn");
+          else if (data.status === "low_quality") setStatus(data.message || "Move closer or hold still.", "warn");
+          else if (data.status === "stabilizing") setStatus(data.message || "Hold still.", "");
+          else setStatus(data.message || "Capture error.", "err");
+        } catch (err) {
+          setStatus(`Network error: ${err.message}`, "err");
+        }
+      }
+
+      running = false;
+      captureBtn.disabled = false;
+      if (saved >= target) {
+        setStatus("Capture complete. Starting training...", "ok");
+        await finishRegistration();
+      }
+    });
+
+    finishBtn.addEventListener("click", finishRegistration);
+
+    async function finishRegistration() {
+      finishBtn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/members", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uid, name }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(data.error || "Finalization failed.", "err");
+          finishBtn.disabled = saved < 5;
+          return;
+        }
+        setStatus(`Training started with ${data.captures} captured frames.`, "ok");
+      } catch (err) {
+        setStatus(`Server error: ${err.message}`, "err");
+        finishBtn.disabled = saved < 5;
+      }
+    }
+  </script>
+</body>
+</html>

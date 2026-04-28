@@ -1,19 +1,33 @@
 /**
- * UniSec v4.0 — Full Frontend Logic
- * ──────────────────────────────────
+ * FSSM v4.1 — Full Frontend Logic (Fixed Capture Flow)
+ * ───────────────────────────────────────────────────
  * • Tab navigation
  * • Detection polling (SSE)
  * • NFC scan flow
  * • Camera selector & switch
- * • Add Member (capture + train)
+ * • Add Member (capture + train) — IMPROVED
  * • Telegram settings
  * • Live recognition panel
  * • Alert/log panels
+ * • Lightbox & utilities
  */
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+//  Constants & State (Capture Module)
+// ─────────────────────────────────────────────────────────
+const CAP_TARGET          = 15;     // target number of good captures
+const CAP_INTERVAL_MS     = 400;    // ms between capture attempts
+const STABILITY_THRESHOLD = 5;      // must match backend (face_module.py)
+
+let _capStream    = null;
+let _capturing    = false;
+let _capCount     = 0;     // successfully saved frames
+let _attemptCount = 0;     // total frames sent (including failures)
+let _stableCount  = 0;     // last known stable count from backend
+
+// ─────────────────────────────────────────────────────────
 //  Audio
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 let _audioCtx = null;
 function _getCtx() { return (_audioCtx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)()); }
 function playTone(freq, dur, type = 'sine', gain = 0.28) {
@@ -30,9 +44,9 @@ function playGranted() { playTone(880, 0.15); setTimeout(() => playTone(1100, 0.
 function playDenied()  { playTone(220, 0.2, 'sawtooth', 0.3); setTimeout(() => playTone(180, 0.3, 'sawtooth', 0.3), 220); }
 function playDetect()  { playTone(620, 0.08, 'sine', 0.12); }
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Clock
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 function updateClock() {
   const el = document.getElementById('header-clock');
   if (el) el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
@@ -40,9 +54,9 @@ function updateClock() {
 updateClock();
 setInterval(updateClock, 1000);
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Tab Navigation
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 document.querySelectorAll('.nav-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
@@ -52,20 +66,22 @@ document.querySelectorAll('.nav-tab').forEach(tab => {
     if (target) { target.classList.remove('hidden'); target.classList.add('active'); }
     if (tab.dataset.tab === 'cameras') loadCameraList();
     if (tab.dataset.tab === 'settings') loadTelegramStatus();
+    if (tab.dataset.tab === 'add-member') loadCapabilities();
+    if (tab.dataset.tab === 'manage') loadManagePersons();
   });
 });
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Helpers
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 function fillUID(uid) {
   const el = document.getElementById('uid-input');
   if (el) { el.value = uid; el.focus(); }
 }
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Detection Polling
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 let _detPrev = null;
 let _sseSource = null;
 
@@ -135,9 +151,9 @@ function setDetectionUI(detected, active, manual) {
   }
 }
 
-// ─────────────────────────────────────────────
-//  SSE live recognition
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+//  SSE Live Recognition
+// ─────────────────────────────────────────────────────────
 let _recognizedPersons = [];
 let _autofillUID = null;
 
@@ -205,9 +221,9 @@ function applyAutofill() {
 }
 window.applyAutofill = applyAutofill;
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  NFC Scan
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   const btnScan  = document.getElementById('btn-scan');
   const uidInput = document.getElementById('uid-input');
@@ -268,7 +284,6 @@ function handleScanResult(data) {
 
     if (studentInfo) studentInfo.classList.remove('hidden');
 
-    // Gallery
     const grid  = document.getElementById('gallery-grid');
     const count = document.getElementById('gallery-count');
     if (grid) {
@@ -286,7 +301,6 @@ function handleScanResult(data) {
       }
     }
 
-    // Method badge
     const badge = document.getElementById('method-badge');
     if (badge && data.recognition) {
       const r = data.recognition;
@@ -353,9 +367,9 @@ function handleScanResult(data) {
   }
 }
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Capabilities
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 async function loadCapabilities() {
   const list = document.getElementById('caps-list');
   const trainStats = document.getElementById('train-stats');
@@ -390,9 +404,9 @@ async function loadCapabilities() {
   }
 }
 
-// ─────────────────────────────────────────────
-//  Alert panel
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+//  Alert Panel
+// ─────────────────────────────────────────────────────────
 function addAlert(type, message, cssClass) {
   ['alert-list', 'alert-list-full'].forEach(id => {
     const el = document.getElementById(id);
@@ -421,9 +435,9 @@ document.getElementById('clear-alerts-full')?.addEventListener('click', () => {
   if (el) el.innerHTML = '<div class="empty-msg">No alerts yet</div>';
 });
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Logs
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 async function loadLogs() {
   try {
     const res  = await fetch('/logs');
@@ -452,9 +466,9 @@ function renderLogs(logs) {
 
 document.getElementById('refresh-logs')?.addEventListener('click', loadLogs);
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Students
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 async function loadStudents() {
   try {
     const res  = await fetch('/students');
@@ -484,9 +498,9 @@ async function renderStudents(students) {
   }
 }
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Camera Management
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 let _cameras = [];
 
 async function loadCameraList() {
@@ -533,7 +547,6 @@ async function switchCamera(camId, source) {
     });
     const data = await res.json();
     if (data.status === 'switched') {
-      // Update the main live feed src to new camera
       const feed = document.getElementById('live-feed');
       if (feed) { feed.src = ''; setTimeout(() => { feed.src = `/video/${camId}`; }, 300); }
       addAlert('granted', `📷 Switched to Camera ${camId}`, 'no_detection');
@@ -577,126 +590,325 @@ document.getElementById('btn-add-rtsp')?.addEventListener('click', async () => {
   } catch (_) {}
 });
 
-// ─────────────────────────────────────────────
-//  Add Member Flow
-// ─────────────────────────────────────────────
-let _capStream   = null;
-let _capturing   = false;
-let _capCount    = 0;
-const CAP_TARGET = 15;
+// ─────────────────────────────────────────────────────────
+//  Add Member Flow — IMPROVED (FSSM v4.1)
+// ─────────────────────────────────────────────────────────
 
+// ── UI Helper: Set capture status with color coding ──
+function setCapStatus(msg, type = '') {
+  const el = document.getElementById('cap-status');
+  if (!el) return;
+  el.textContent = msg;
+  el.className   = `cap-status ${type}`;
+}
+
+// ── UI Helper: Update stability bar ──
+function updateStabilityBar(count, threshold = STABILITY_THRESHOLD) {
+  const barEl  = document.getElementById('stability-bar');
+  const lblEl  = document.getElementById('stability-label');
+  if (!barEl)  return;
+
+  const pct = Math.min(100, Math.round((count / threshold) * 100));
+  barEl.style.width = `${pct}%`;
+
+  if (count >= threshold) {
+    barEl.style.background = 'var(--green, #00ff88)';
+    if (lblEl) lblEl.textContent = `✓ Stable (${count}/${threshold})`;
+  } else if (count > 0) {
+    barEl.style.background = 'var(--yellow, #ffcc00)';
+    if (lblEl) lblEl.textContent = `Stabilizing ${count}/${threshold}…`;
+  } else {
+    barEl.style.background = 'var(--red, #ff3355)';
+    if (lblEl) lblEl.textContent = `Hold still (0/${threshold})`;
+  }
+}
+
+// ── UI Helper: Update capture progress bar ──
+function updateCaptureProgress(saved, target) {
+  const bar  = document.getElementById('cap-progress-bar');
+  const lbl  = document.getElementById('cap-progress-label');
+  const cnt  = document.getElementById('cap-count');
+  if (bar) bar.style.width = `${Math.round((saved / target) * 100)}%`;
+  if (lbl) lbl.textContent = `${saved} / ${target} frames saved`;
+  if (cnt) cnt.textContent  = saved;
+}
+
+// ── UI Helper: Quality score badge ──
+function renderQualityBadge(quality) {
+  const el = document.getElementById('quality-badge');
+  if (!el || !quality) return;
+
+  const score = Math.round((quality.score || 0) * 100);
+  let cls, label;
+
+  if (!quality.ok) {
+    cls   = 'quality-fail';
+    label = `✗ ${quality.reason || 'Failed'}`;
+  } else if (score >= 80) {
+    cls   = 'quality-high';
+    label = `★ ${score}% — Excellent`;
+  } else if (score >= 60) {
+    cls   = 'quality-mid';
+    label = `◉ ${score}% — Good`;
+  } else {
+    cls   = 'quality-low';
+    label = `○ ${score}% — Acceptable`;
+  }
+
+  el.className   = `quality-badge ${cls}`;
+  el.textContent = label;
+  el.classList.remove('hidden');
+}
+
+// ── UI Helper: Luminance warning ──
+function updateLumWarning(lum) {
+  const el = document.getElementById('lum-warning');
+  if (!el) return;
+  if (lum < 50) {
+    el.textContent = '⚠ Very dark — add lighting';
+    el.className   = 'lum-warning critical';
+    el.classList.remove('hidden');
+  } else if (lum < 80) {
+    el.textContent = '⚡ Low light — improve lighting for best results';
+    el.className   = 'lum-warning warn';
+    el.classList.remove('hidden');
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
+// ── Camera start/stop ──
 document.getElementById('btn-start-cap')?.addEventListener('click', async () => {
-  const video  = document.getElementById('cap-video');
-  const ph     = document.getElementById('cap-placeholder');
-  const status = document.getElementById('cap-status');
-  const btnCap = document.getElementById('btn-capture-frames');
+  const video      = document.getElementById('cap-video');
+  const ph         = document.getElementById('cap-placeholder');
+  const btnCap     = document.getElementById('btn-capture-frames');
+  const btnSrvCap  = document.getElementById('btn-server-capture');
 
   if (_capStream) {
     _capStream.getTracks().forEach(t => t.stop());
     _capStream = null;
     document.getElementById('btn-start-cap').innerHTML = '📷 Start Camera';
-    if (ph) ph.style.display = '';
-    if (video) video.style.display = 'none';
-    if (btnCap) btnCap.disabled = true;
+    if (ph)       ph.style.display = '';
+    if (video)    video.style.display = 'none';
+    if (btnCap)   btnCap.disabled = true;
+    if (btnSrvCap) btnSrvCap.disabled = false;
+    setCapStatus('Camera stopped. Use server capture or restart.', '');
     return;
   }
 
-  if (!navigator.mediaDevices?.getUserMedia) {
-    if (status) { status.textContent = 'Camera not supported in this browser.'; status.className = 'cap-status err'; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setCapStatus('⚠ Browser camera unavailable. Use "Capture from Server Camera" instead. (Requires HTTPS on mobile)', 'warn');
+    if (btnCap)   btnCap.disabled = true;
+    if (btnSrvCap) btnSrvCap.disabled = false;
     return;
   }
+
+  setCapStatus('Requesting camera permission…', 'info');
 
   try {
-    _capStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    _capStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+      audio: false,
+    });
     video.srcObject = _capStream;
     await video.play();
-    if (ph) ph.style.display = 'none';
+
+    document.getElementById('cap-placeholder').style.display = 'none';
     video.style.display = '';
     document.getElementById('btn-start-cap').innerHTML = '🚫 Stop Camera';
-    if (btnCap) btnCap.disabled = false;
-    if (status) { status.textContent = 'Camera ready. Enter UID and name, then start capture.'; status.className = 'cap-status ok'; }
-  } catch (e) {
-    if (status) { status.textContent = `Camera error: ${e.message}`; status.className = 'cap-status err'; }
+    if (btnCap)   btnCap.disabled   = false;
+    if (btnSrvCap) btnSrvCap.disabled = false;
+    setCapStatus('Camera active — click "Start Capture" when ready.', 'ok');
+
+  } catch (err) {
+    _capStream = null;
+    const msgs = {
+      NotAllowedError:      'Permission denied. Allow camera access in browser settings.',
+      PermissionDeniedError:'Permission denied. Allow camera access in browser settings.',
+      NotFoundError:        'No camera found. Connect a webcam.',
+      DevicesNotFoundError: 'No camera found. Connect a webcam.',
+      NotReadableError:     'Camera in use by another app. Close it and retry.',
+      TypeError:            'Camera blocked. Use HTTPS or try server capture.',
+    };
+    setCapStatus(msgs[err.name] || `Camera error: ${err.message}`, 'err');
+    if (btnCap)   btnCap.disabled = true;
+    if (btnSrvCap) btnSrvCap.disabled = false;
   }
 });
 
+// ── Main capture loop — FIXED ──
 document.getElementById('btn-capture-frames')?.addEventListener('click', async () => {
   const uidEl   = document.getElementById('new-uid');
   const nameEl  = document.getElementById('new-name');
-  const status  = document.getElementById('cap-status');
-  const counter = document.getElementById('cap-counter');
-  const countEl = document.getElementById('cap-count');
+
+  const uid  = uidEl?.value.trim();
+  const name = nameEl?.value.trim();
+
+  if (!uid || !name) {
+    setCapStatus('Enter UID and Name before capturing.', 'warn');
+    return;
+  }
+  if (!_capStream) {
+    setCapStatus('Start the camera first.', 'warn');
+    return;
+  }
+  if (_capturing) return;
+
+  _capturing    = true;
+  _capCount     = 0;
+  _attemptCount = 0;
+  _stableCount  = 0;
+
+  const video   = document.getElementById('cap-video');
+  const canvas  = document.getElementById('cap-canvas');
+  const ctx2d   = canvas.getContext('2d');
   const progWrap = document.getElementById('cap-progress-wrap');
-  const progBar  = document.getElementById('cap-progress-bar');
-  const progLbl  = document.getElementById('cap-progress-label');
   const regBtn   = document.getElementById('btn-register-member');
   const regSum   = document.getElementById('reg-summary');
   const sumCap   = document.getElementById('reg-captures');
 
-  const uid  = uidEl?.value.trim();
-  const name = nameEl?.value.trim();
-  if (!uid || !name) {
-    if (status) { status.textContent = 'Please enter UID and Name first.'; status.className = 'cap-status warn'; }
-    return;
-  }
-  if (!_capStream) { return; }
-  if (_capturing) return;
-
-  _capturing = true;
-  _capCount  = 0;
-
-  const video  = document.getElementById('cap-video');
-  const canvas = document.getElementById('cap-canvas');
-  const ctx2d  = canvas.getContext('2d');
-
-  if (counter) counter.style.display = '';
-  if (progWrap) progWrap.classList.remove('hidden');
-
   document.getElementById('btn-capture-frames').disabled = true;
   document.getElementById('btn-capture-frames').innerHTML = '⏳ Capturing…';
 
-  for (let i = 0; i < CAP_TARGET; i++) {
-    await new Promise(r => setTimeout(r, 400));
+  if (progWrap) progWrap.classList.remove('hidden');
+  const stabWrap = document.getElementById('stability-wrap');
+  if (stabWrap) stabWrap.classList.remove('hidden');
+
+  setCapStatus('Starting capture — look at the camera…', 'info');
+
+  // ── Capture loop ───────────────────────────────────────
+  while (_capCount < CAP_TARGET && _capturing) {
+    await new Promise(r => setTimeout(r, CAP_INTERVAL_MS));
     if (!_capturing) break;
 
     canvas.width  = video.videoWidth  || 640;
     canvas.height = video.videoHeight || 480;
-    ctx2d.save(); ctx2d.scale(-1, 1); ctx2d.drawImage(video, -canvas.width, 0, canvas.width, canvas.height); ctx2d.restore();
-    const b64 = canvas.toDataURL('image/jpeg', 0.85);
+    ctx2d.save();
+    ctx2d.scale(-1, 1);
+    ctx2d.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+    ctx2d.restore();
 
+    const b64 = canvas.toDataURL('image/jpeg', 0.88);
+    _attemptCount++;
+
+    let data;
     try {
-      const res  = await fetch('/api/v1/members/capture', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid, image: b64 })
+      const res = await fetch('/api/v1/members/capture', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ uid, image: b64 }),
       });
-      const data = await res.json();
-      if (data.status === 'saved') {
-        _capCount++;
-        if (countEl) countEl.textContent = _capCount;
-        if (progBar) progBar.style.width = `${(_capCount / CAP_TARGET) * 100}%`;
-        if (progLbl) progLbl.textContent = `${_capCount} / ${CAP_TARGET} frames`;
-        if (status)  { status.textContent = `✅ Saved frame ${_capCount} — face detected`; status.className = 'cap-status ok'; }
-      } else if (data.status === 'no_face') {
-        if (status) { status.textContent = `⚠️ No face in frame — retrying…`; status.className = 'cap-status warn'; }
-        i--; // retry this frame
-      }
-    } catch (_) {}
+      data = await res.json();
+    } catch (netErr) {
+      setCapStatus(`Network error: ${netErr.message}`, 'err');
+      continue;
+    }
+
+    // ── Update stability bar ─────────────────────────────
+    _stableCount = data.stable_count ?? _stableCount;
+    updateStabilityBar(_stableCount, STABILITY_THRESHOLD);
+    updateLumWarning(data.luminance ?? 100);
+    renderQualityBadge(data.quality);
+
+    // ── Handle each status from backend ──────────────────
+    switch (data.status) {
+      case 'saved':
+        _capCount = data.total_captures;
+        updateCaptureProgress(_capCount, CAP_TARGET);
+        setCapStatus(data.message || `✅ Frame ${_capCount} saved`, 'ok');
+        break;
+      case 'stabilizing':
+        setCapStatus(data.message || 'Hold still…', 'info');
+        break;
+      case 'no_face':
+        if ((data.luminance ?? 100) < 50) {
+          setCapStatus('⚠ Too dark — add more lighting', 'warn');
+        } else if ((data.luminance ?? 100) < 80) {
+          setCapStatus('⚡ Low light — look directly at the camera', 'warn');
+        } else {
+          setCapStatus(data.message || 'No face detected — look at camera', 'warn');
+        }
+        break;
+      case 'low_quality':
+        setCapStatus(data.message || 'Quality too low — try again', 'warn');
+        break;
+      case 'error':
+        setCapStatus(`Error: ${data.message}`, 'err');
+        break;
+      default:
+        setCapStatus(data.message || `Status: ${data.status}`, '');
+    }
   }
 
+  // ── Loop finished ─────────────────────────────────────
   _capturing = false;
   document.getElementById('btn-capture-frames').disabled = false;
   document.getElementById('btn-capture-frames').innerHTML = '🔴 Start Capture';
 
   if (_capCount >= 5) {
-    if (regBtn) regBtn.disabled = false;
-    if (regSum) { regSum.classList.remove('hidden'); }
-    if (sumCap) sumCap.textContent = `${_capCount} captures ready ✅`;
-    if (status) { status.textContent = `✅ ${_capCount} images captured. Ready to register!`; status.className = 'cap-status ok'; }
+    if (regBtn)  regBtn.disabled = false;
+    if (regSum)  regSum.classList.remove('hidden');
+    if (sumCap)  sumCap.textContent = `${_capCount} / ${CAP_TARGET} captures ready ✅`;
+    setCapStatus(`✅ Capture complete — ${_capCount} frames saved. Ready to register!`, 'ok');
   } else {
-    if (status) { status.textContent = `Only ${_capCount} images saved (need at least 5). Try again.`; status.className = 'cap-status warn'; }
+    setCapStatus(`Only ${_capCount} frames saved (need at least 5). Retry capture.`, 'warn');
   }
 });
 
+// ── Server-side capture button ──
+document.getElementById('btn-server-capture')?.addEventListener('click', async () => {
+  const uid  = document.getElementById('new-uid')?.value.trim();
+  const name = document.getElementById('new-name')?.value.trim();
+
+  if (!uid || !name) {
+    setCapStatus('Enter UID and Name first.', 'warn');
+    return;
+  }
+
+  const btn = document.getElementById('btn-server-capture');
+  btn.disabled = true;
+  btn.innerHTML = '⏳ Capturing from server…';
+  setCapStatus('Requesting server-side capture…', 'info');
+
+  try {
+    const res  = await fetch('/api/v1/members/capture_server', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ uid }),
+    });
+    const data = await res.json();
+
+    updateLumWarning(data.luminance ?? 100);
+    renderQualityBadge(data.quality);
+
+    if (data.status === 'saved') {
+      _capCount = data.total_captures;
+      updateCaptureProgress(_capCount, CAP_TARGET);
+      setCapStatus(data.message || '✅ Server capture saved', 'ok');
+      if (_capCount >= 5) {
+        const regBtn = document.getElementById('btn-register-member');
+        if (regBtn) regBtn.disabled = false;
+      }
+    } else {
+      setCapStatus(data.message || `Failed: ${data.status}`, 'warn');
+    }
+  } catch (e) {
+    setCapStatus(`Server error: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '🖥️ Capture from Server Camera';
+  }
+});
+
+// ── Stop capture ──
+document.getElementById('btn-stop-capture')?.addEventListener('click', () => {
+  _capturing = false;
+  setCapStatus('Capture stopped.', '');
+  const btn = document.getElementById('btn-capture-frames');
+  if (btn) { btn.disabled = false; btn.innerHTML = '🔴 Start Capture'; }
+});
+
+// ── Register member ──
 document.getElementById('btn-register-member')?.addEventListener('click', async () => {
   const uid   = document.getElementById('new-uid')?.value.trim();
   const name  = document.getElementById('new-name')?.value.trim();
@@ -740,9 +952,41 @@ document.getElementById('btn-register-member')?.addEventListener('click', async 
   }
 });
 
-// ─────────────────────────────────────────────
-//  Telegram settings
-// ─────────────────────────────────────────────
+// ── Inject CSS for capture UI enhancements ──
+(function injectStyles() {
+  if (document.getElementById('fssm-capture-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'fssm-capture-styles';
+  style.textContent = `
+    /* ── Stability bar ── */
+    .stability-wrap { margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden; }
+    .stability-track { height: 8px; background: rgba(0,0,0,0.3); }
+    .stability-bar-fill { height: 100%; width: 0%; transition: width 0.3s ease, background 0.3s; border-radius: 4px; }
+    .stability-label { font-family: var(--mono, monospace); font-size: 0.68rem; text-align: center; padding: 4px; color: var(--muted, #888); }
+    /* ── Quality badge ── */
+    .quality-badge { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 6px; margin-bottom: 8px; font-family: var(--mono, monospace); }
+    .quality-badge.quality-high { background: rgba(0,255,136,0.15); color: #00ff88; border: 1px solid rgba(0,255,136,0.3); }
+    .quality-badge.quality-mid  { background: rgba(255,204,0,0.15); color: #ffcc00; border: 1px solid rgba(255,204,0,0.3); }
+    .quality-badge.quality-low  { background: rgba(255,150,0,0.15); color: #ff9900; border: 1px solid rgba(255,150,0,0.3); }
+    .quality-badge.quality-fail { background: rgba(255,51,85,0.15); color: #ff3355; border: 1px solid rgba(255,51,85,0.3); }
+    /* ── Luminance warning ── */
+    .lum-warning { font-size: 0.75rem; padding: 5px 10px; border-radius: 6px; margin-bottom: 8px; text-align: center; }
+    .lum-warning.critical { background: rgba(255,40,40,0.12); color: #ff3355; border: 1px solid rgba(255,40,40,0.3); }
+    .lum-warning.warn     { background: rgba(255,204,0,0.10); color: #ffcc00; border: 1px solid rgba(255,204,0,0.3); }
+    /* ── Server capture btn ── */
+    #btn-server-capture { background: linear-gradient(135deg, #1a3a5c, #0088cc); color: #fff; margin-top: 8px; }
+    /* ── Cap status colors ── */
+    .cap-status.ok { color: var(--green, #00ff88); }
+    .cap-status.warn { color: var(--yellow, #ffcc00); }
+    .cap-status.err { color: var(--red, #ff3355); }
+    .cap-status.info { color: var(--blue, #66b3ff); }
+  `;
+  document.head.appendChild(style);
+})();
+
+// ─────────────────────────────────────────────────────────
+//  Telegram Settings
+// ─────────────────────────────────────────────────────────
 async function loadTelegramStatus() {
   try {
     const res  = await fetch('/api/v1/telegram/status');
@@ -815,9 +1059,9 @@ document.getElementById('btn-reload-faces')?.addEventListener('click', async () 
   } catch (_) {}
 });
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 //  Lightbox
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 function openLightbox(src) {
   const lb = document.getElementById('lightbox');
   const img = document.getElementById('lightbox-img');
@@ -833,18 +1077,140 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbo
 window.openLightbox  = openLightbox;
 window.closeLightbox = closeLightbox;
 
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+//  Manage Persons Tab
+// ─────────────────────────────────────────────────────────
+async function loadManagePersons() {
+  try {
+    const res = await fetch('/api/v1/students?include_revoked=true');
+    const data = await res.json();
+    renderManageTable(data.students || []);
+    updateManageStats(data.students || []);
+  } catch (_) {}
+}
+
+function updateManageStats(students) {
+  const total = students.length;
+  const active = students.filter(s => s.status === 'active').length;
+  const revoked = students.filter(s => s.status === 'revoked').length;
+  const el1 = document.getElementById('stat-total');
+  const el2 = document.getElementById('stat-active');
+  const el3 = document.getElementById('stat-revoked');
+  if (el1) el1.textContent = total;
+  if (el2) el2.textContent = active;
+  if (el3) el3.textContent = revoked;
+}
+
+function renderManageTable(students) {
+  const tbody = document.getElementById('manage-tbody');
+  if (!tbody) return;
+  if (!students.length) { tbody.innerHTML = '<tr><td colspan="9" class="empty-msg">No persons registered yet</td></tr>'; return; }
+  tbody.innerHTML = '';
+  students.forEach(s => {
+    const tr = document.createElement('tr');
+    const statusClass = s.status || 'active';
+    tr.innerHTML = `
+      <td class="mono-sm">${s.uid}</td>
+      <td><strong>${s.name}</strong></td>
+      <td>${s.cne || '—'}</td>
+      <td>${s.major || '—'}</td>
+      <td>${s.year || '—'}</td>
+      <td>${s.role || 'student'}</td>
+      <td><span class="status-badge ${statusClass}">${statusClass}</span></td>
+      <td class="mono-sm">${s.last_seen || '—'}</td>
+      <td>
+        <div class="action-btns">
+          <button class="btn-sm" onclick="openEditModal('${s.uid}')">Edit</button>
+          <button class="btn-sm btn-red" onclick="deletePerson('${s.uid}', '${s.name}')">Delete</button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function openEditModal(uid) {
+  fetch(`/api/v1/students/${encodeURIComponent(uid)}`)
+    .then(r => r.json())
+    .then(s => {
+      document.getElementById('edit-uid').value = s.uid;
+      document.getElementById('edit-name').value = s.name || '';
+      document.getElementById('edit-cne').value = s.cne || '';
+      document.getElementById('edit-major').value = s.major || '';
+      document.getElementById('edit-year').value = s.year || '';
+      document.getElementById('edit-role').value = s.role || 'student';
+      document.getElementById('edit-status').value = s.status || 'active';
+      document.getElementById('edit-modal').classList.remove('hidden');
+    });
+}
+
+function closeEditModal() {
+  document.getElementById('edit-modal').classList.add('hidden');
+}
+
+async function saveEditPerson() {
+  const uid = document.getElementById('edit-uid').value;
+  const body = {
+    name: document.getElementById('edit-name').value,
+    cne: document.getElementById('edit-cne').value,
+    major: document.getElementById('edit-major').value,
+    year: document.getElementById('edit-year').value,
+    role: document.getElementById('edit-role').value,
+    status: document.getElementById('edit-status').value,
+  };
+  try {
+    await fetch(`/api/v1/students/${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    closeEditModal();
+    await loadManagePersons();
+    addAlert('granted', `✅ Updated ${body.name}`, 'granted');
+  } catch (e) {
+    addAlert('error', `❌ Update failed: ${e.message}`, 'denied');
+  }
+}
+
+async function deletePerson(uid, name) {
+  if (!confirm(`Delete ${name} (${uid})? This removes all data, images, and caches.`)) return;
+  try {
+    await fetch(`/api/v1/admin/students/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+    await loadManagePersons();
+    await loadStudents();
+    addAlert('denied', `🗑️ Deleted ${name}`, 'denied');
+  } catch (e) {
+    addAlert('error', `❌ Delete failed: ${e.message}`, 'denied');
+  }
+}
+
+document.getElementById('btn-refresh-manage')?.addEventListener('click', loadManagePersons);
+document.getElementById('btn-export-csv')?.addEventListener('click', () => { window.location.href = '/api/v1/students/export'; });
+document.getElementById('btn-save-edit')?.addEventListener('click', saveEditPerson);
+document.getElementById('edit-modal')?.addEventListener('click', (e) => { if (e.target.id === 'edit-modal') closeEditModal(); });
+
+// ─────────────────────────────────────────────────────────
 //  Init
-// ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   loadLogs();
   loadStudents();
   loadCapabilities();
   loadCameraList();
   startSSE();
-
   pollDetection();
   setInterval(pollDetection, 500);
   setInterval(loadLogs, 15000);
   setInterval(loadCapabilities, 30000);
+
+  // Check camera availability on load
+  const btnSrvCap = document.getElementById('btn-server-capture');
+  const btnCap    = document.getElementById('btn-capture-frames');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (btnCap)   btnCap.disabled = true;
+    if (btnSrvCap) btnSrvCap.disabled = false;
+    setCapStatus('⚠ Browser camera unavailable on HTTP. Use server capture or access via HTTPS.', 'warn');
+  } else {
+    if (btnSrvCap) btnSrvCap.disabled = false;
+  }
 });
