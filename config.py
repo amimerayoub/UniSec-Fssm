@@ -58,7 +58,7 @@ if not CAMERA_INDICES:
 # ── Face Recognition ──────────────────────────────────────
 FACE_MODEL     = os.getenv("FACE_MODEL", "hog")
 FACE_TOLERANCE = _env_float("FACE_TOLERANCE", 0.55)
-FACE_SCALE     = _env_float("FACE_SCALE", 0.25)
+FACE_SCALE     = _env_float("FACE_SCALE", 0.50)
 
 # ── Re-identification ─────────────────────────────────────
 REID_BACKBONE  = os.getenv("REID_BACKBONE", "osnet_x1_0")
@@ -72,7 +72,7 @@ DEEPSORT_IOU_THRESHOLD    = _env_float("DEEPSORT_IOU_THRESHOLD", 0.30)
 DEEPSORT_COSINE_DISTANCE  = _env_float("DEEPSORT_COSINE_DISTANCE", 0.40)
 
 # ── Identity cache & intruder logic ───────────────────────
-RECOGNITION_EVERY_N_FRAMES  = _env_int("RECOGNITION_EVERY_N_FRAMES", 6)
+RECOGNITION_EVERY_N_FRAMES  = _env_int("RECOGNITION_EVERY_N_FRAMES", 10)
 IDENTITY_CACHE_CONF_MIN      = _env_float("IDENTITY_CACHE_CONF_MIN", 0.75)
 IDENTITY_CACHE_TTL_S         = _env_float("IDENTITY_CACHE_TTL_S", 2.5)
 INTRUDER_FRAMES_THRESHOLD    = _env_int("INTRUDER_FRAMES_THRESHOLD", 15)
@@ -81,6 +81,10 @@ INTRUDERS_DIR                = os.path.join(BASE_DIR, "intruders")
 # ── New member capture ────────────────────────────────────
 CAPTURE_COUNT        = _env_int("CAPTURE_COUNT", 15)      # frames to capture per member
 CAPTURE_INTERVAL_S   = _env_float("CAPTURE_INTERVAL_S", 0.4)
+CAPTURE_FACE_SCALE   = _env_float("CAPTURE_FACE_SCALE", 0.75)
+CAPTURE_STABILITY_WINDOW = _env_int("CAPTURE_STABILITY_WINDOW", 10)
+CAPTURE_STABILITY_HITS = _env_int("CAPTURE_STABILITY_HITS", 6)
+CAPTURE_STABILITY_RESET_MISSES = _env_int("CAPTURE_STABILITY_RESET_MISSES", 8)
 
 # ── Telegram ──────────────────────────────────────────────
 TELEGRAM_BOT_TOKEN   = os.getenv("TELEGRAM_BOT_TOKEN", "")

@@ -44,13 +44,18 @@ class VideoStream:
                 if source.count('/') == 2 and not source.endswith('/video'):
                     source = source.rstrip('/') + "/video"
                 self.cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
-                # Set timeouts to prevent hanging
                 self.cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
                 self.cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000)
             else:
-                # USB camera
-                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_V4L2
                 self.cap = cv2.VideoCapture(source, backend)
+
+            if self.cap is not None:
+                self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                if not isinstance(source, str):
+                    self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                    self.cap.set(cv2.CAP_PROP_FPS, 30)
 
             if self.cap.isOpened():
                 self.ret, self.frame = self.cap.read()

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any
-
-from tqdm import tqdm
 
 from cache_utils import save_pickle
 from database import get_name_from_uid
@@ -20,6 +19,28 @@ try:
     FACE_RECOGNITION_AVAILABLE = True
 except Exception:
     FACE_RECOGNITION_AVAILABLE = False
+
+try:
+    from tqdm import tqdm
+except ImportError:
+    def tqdm(iterable, **kwargs):
+        return iterable
+
+
+def _compute_assets_hash(assets_dir: str | Path) -> str:
+    """MD5 hash of all asset filenames + sizes for cache invalidation."""
+    h = hashlib.md5()
+    assets_path = Path(assets_dir)
+    if not assets_path.exists():
+        return h.hexdigest()
+    for uid_dir in sorted(assets_path.iterdir()):
+        if not uid_dir.is_dir():
+            continue
+        for img_path in sorted(uid_dir.iterdir()):
+            if img_path.suffix.lower() in IMAGE_EXTENSIONS:
+                h.update(img_path.name.encode())
+                h.update(str(img_path.stat().st_size).encode())
+    return h.hexdigest()
 
 
 def _list_asset_images(assets_dir: str | Path) -> list[tuple[str, Path]]:
@@ -64,7 +85,7 @@ def train_face(
         logger.warning(
             "face_recognition is not available on this Python runtime; writing empty encodings cache."
         )
-        payload = {"encodings": [], "uids": [], "names": []}
+        payload = {"hash": "", "encodings": [], "uids": [], "names": []}
         save_pickle(output_file, payload)
         summary = {
             "images_processed": 0,
@@ -96,9 +117,10 @@ def train_face(
         names.append(get_name_from_uid(uid, default=uid))
 
     payload = {
+        "hash":      _compute_assets_hash(assets_dir),
         "encodings": encodings,
-        "uids": uids,
-        "names": names,
+        "uids":      uids,
+        "names":     names,
     }
     save_pickle(output_file, payload)
 

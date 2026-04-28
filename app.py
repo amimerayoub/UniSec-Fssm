@@ -44,7 +44,7 @@ import registration as reg_module
 import self_learning as sl_module
 
 # ── v3/v4 modules (graceful degradation) ─────────────────
-v3_available = {"face": False, "reid": False, "multi_cam": False}
+v3_available = {"face": False, "reid": False}
 
 try:
     import face_module
@@ -57,12 +57,6 @@ try:
     v3_available["reid"] = True
 except ImportError:
     reid_module = None
-
-try:
-    import multi_camera
-    v3_available["multi_cam"] = True
-except ImportError:
-    multi_camera = None
 
 # ── Logging ───────────────────────────────────────────────
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
@@ -128,6 +122,7 @@ if cfg.TELEGRAM_BOT_TOKEN and cfg.TELEGRAM_CHAT_ID:
 _lock              = threading.Lock()
 person_detected    = False
 latest_frame       = None
+latest_raw_frame   = None
 camera_active      = False
 _active_camera_id  = str(cfg.CAMERA_INDEX)
 _recognition_state: dict = {}
@@ -200,7 +195,7 @@ def _system_status() -> dict:
 #  Camera worker (v5 — with self-learning)
 # ─────────────────────────────────────────────
 def camera_worker_v5():
-    global person_detected, latest_frame, camera_active
+    global person_detected, latest_frame, latest_raw_frame, camera_active
 
     try:
         from tracker import PersonTracker
@@ -239,17 +234,27 @@ def camera_worker_v5():
             fps_frame_count = 0
 
         # ── Preprocess ONCE — same frame for everything ───
+        frame_display = raw_frame.copy()
         if v3_available["face"]:
-            frame = face_module.preprocess_frame(raw_frame.copy())
+            frame_detect_bgr = face_module.preprocess_frame(raw_frame.copy())
+            frame_detect_rgb = cv2.cvtColor(frame_detect_bgr, cv2.COLOR_BGR2RGB)
         else:
-            frame = raw_frame.copy()
-
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame_detect_bgr = raw_frame.copy()
+            frame_detect_rgb = None
 
         run_recog = (frame_count % cfg.RECOGNITION_EVERY_N_FRAMES == 0)
 
+        if frame_count % 300 == 0:
+            lum = face_module.frame_luminance(raw_frame) if v3_available["face"] else 0.0
+            logger.debug(
+                "Frame read: fps=%.2f shape=%s luminance=%.1f",
+                fps,
+                raw_frame.shape,
+                lum,
+            )
+
         # ── YOLO detection ────────────────────────────────
-        results = _yolo_model(frame, verbose=False)
+        results = _yolo_model(frame_display, verbose=False)
         detections = []
         for r in results:
             for box in r.boxes:
@@ -264,7 +269,7 @@ def camera_worker_v5():
 
         # ── Tracking ──────────────────────────────────────
         if tracker:
-            tracks = tracker.update(detections, frame)
+            tracks = tracker.update(detections, frame_display)
         else:
             tracks = [{"track_id": i, **d, "uid": None, "name": None,
                        "confidence": d["confidence"], "method": "det"}
@@ -276,6 +281,15 @@ def camera_worker_v5():
 
         # ── Recognition ───────────────────────────────────
         if run_recog and (v3_available["face"] or v3_available["reid"]):
+            face_results = []
+            if v3_available["face"] and face_module.is_available() and frame_detect_rgb is not None:
+                face_results = face_module.recognize_faces(
+                    frame_detect_rgb,
+                    tolerance=cfg.FACE_TOLERANCE,
+                    model=cfg.FACE_MODEL,
+                    scale=cfg.FACE_SCALE,
+                    preprocess=False,
+                )
             for t in tracks:
                 tid = t["track_id"]
                 if tid not in track_states:
@@ -293,19 +307,13 @@ def camera_worker_v5():
                     continue
 
                 x1, y1, x2, y2 = t["x1"], t["y1"], t["x2"], t["y2"]
-                crop = utils_v3.crop_from_box(frame, x1, y1, x2, y2)
+                crop = utils_v3.crop_from_box(frame_display, x1, y1, x2, y2)
                 if crop.size == 0:
                     continue
 
                 face_result = None
-                if v3_available["face"] and face_module.is_available():
-                    for fr in face_module.recognize_faces(
-                        frame_rgb,
-                        tolerance=cfg.FACE_TOLERANCE,
-                        model=cfg.FACE_MODEL,
-                        scale=cfg.FACE_SCALE,
-                        preprocess=False,
-                    ):
+                if face_results:
+                    for fr in face_results:
                         fx = (fr["left"] + fr["right"]) // 2
                         fy = (fr["top"] + fr["bottom"]) // 2
                         if x1 <= fx <= x2 and y1 <= fy <= y2:
@@ -361,8 +369,8 @@ def camera_worker_v5():
                 if state["uid"] is None:
                     state["unknown_frames"] = state.get("unknown_frames", 0) + 1
                     if state["unknown_frames"] >= cfg.INTRUDER_FRAMES_THRESHOLD:
-                        snapshot = utils_v3.save_intruder(frame)
-                        telegram_bot.send_intruder_alert(frame, location="main entrance")
+                        snapshot = utils_v3.save_intruder(frame_display)
+                        telegram_bot.send_intruder_alert(frame_display, location="main entrance")
                         if (now - state.get("last_unknown_logged", 0.0)) >= 20:
                             db.record_detection(
                                 uid=None, name="Unknown",
@@ -402,7 +410,7 @@ def camera_worker_v5():
             tid   = t["track_id"]
             state = track_states.get(tid, {})
             utils_v3.draw_person(
-                frame,
+                frame_display,
                 t["x1"], t["y1"], t["x2"], t["y2"],
                 name=state.get("name", "Unknown"),
                 uid=state.get("uid"),
@@ -412,16 +420,25 @@ def camera_worker_v5():
                 show_conf=cfg.SHOW_CONFIDENCE,
             )
 
-        utils_v3.draw_hud(frame, camera_id=_active_camera_id,
+        utils_v3.draw_hud(frame_display, camera_id=_active_camera_id,
                           person_count=len(tracks), fps=fps)
 
         if detected and not was_detected:
-            cv2.imwrite(os.path.join(STATIC_DIR, "detected.jpg"), frame)
+            cv2.imwrite(os.path.join(STATIC_DIR, "detected.jpg"), frame_display)
         was_detected = detected
 
-        ret, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        ret, buf = cv2.imencode(".jpg", frame_display, [cv2.IMWRITE_JPEG_QUALITY, 80])
         if ret:
+            if frame_count % 300 == 0:
+                mean_bgr = frame_display.mean(axis=(0, 1))
+                logger.debug(
+                    "MJPEG encode: mean_bgr=(%.1f, %.1f, %.1f)",
+                    mean_bgr[0],
+                    mean_bgr[1],
+                    mean_bgr[2],
+                )
             with _lock:
+                latest_raw_frame = raw_frame.copy()
                 latest_frame = buf.tobytes()
 
 
@@ -795,14 +812,10 @@ def api_capture_server():
         return jsonify({"status": "error", "message": "uid required"}), 400
 
     with _lock:
-        frame = latest_frame
+        frame_bgr = latest_raw_frame.copy() if latest_raw_frame is not None else None
 
-    if frame is None:
-        return jsonify({"status": "error", "message": "No live frame available."})
-
-    # Decode MJPEG bytes back to BGR
-    img_arr   = np.frombuffer(frame, np.uint8)
-    frame_bgr = cv2.imdecode(img_arr, cv2.IMREAD_COLOR)
+    if frame_bgr is None:
+        return jsonify({"status": "error", "message": "No live frame available."}), 503
 
     result = capture_from_live_frame(uid, frame_bgr)
     return jsonify(result)
@@ -1129,6 +1142,8 @@ def api_sl_log():
 def api_force_sl(uid):
     def _get_frame():
         with _lock:
+            if latest_raw_frame is not None:
+                return latest_raw_frame.copy()
             if latest_frame is None:
                 return None
             arr = np.frombuffer(latest_frame, np.uint8)

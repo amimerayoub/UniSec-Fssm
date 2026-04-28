@@ -58,8 +58,9 @@ class CameraManager:
         import cv2
         for i in range(5):
             try:
-                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_V4L2
                 cap = cv2.VideoCapture(i, backend)
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 if cap.isOpened():
                     ret, _ = cap.read()
                     if ret:

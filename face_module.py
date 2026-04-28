@@ -1,25 +1,11 @@
-"""
-============================================================
-  FSSM v4.1 — Face Recognition Module (FIXED)
-  ─────────────────────────────────────────────
-  Bug fixes applied:
-   • BGR → RGB conversion BEFORE detection (critical fix)
-   • CLAHE preprocessing for low-light robustness
-   • Scale 0.25 → 0.5 for capture route
-   • Condition: len(faces) > 0 (not == 1)
-   • Face size validation (min 80px height)
-   • 5-frame stability counter
-   • Laplacian blur detection
-   • Debug draw mode
-   • Incremental cache invalidation by UID
-============================================================
-"""
+"""Face detection & recognition module — cascading DNN/Haar/HOG pipeline."""
 
 import os
 import pickle
 import hashlib
 import logging
 import time
+from collections import deque
 from typing import Optional
 
 import cv2
@@ -54,9 +40,11 @@ _uids:      list = []
 _names:     list = []
 _loaded:    bool = False
 
-# ── Stability counter (per-client state) ──────────────────
-_stability_counters: dict = {}   # key → frame count
-STABILITY_THRESHOLD = 5          # frames before accepting detection
+STABILITY_WINDOW = 10
+STABILITY_MIN_HITS = 6
+STABILITY_RESET_MISSES = 8
+
+_stability_counters: dict = {}
 
 
 # ─────────────────────────────────────────────
@@ -313,8 +301,16 @@ def check_face_quality(
             "height": face_h, "sharpness": 0.0, "score": 0.0,
         }
 
-    # 2. Crop the face region
+    # 2. Centrality check
     h, w = frame_rgb.shape[:2]
+    center_x = (left + right) / 2.0
+    center_y = (top + bottom) / 2.0
+    if not (w * 0.20 <= center_x <= w * 0.80 and h * 0.15 <= center_y <= h * 0.85):
+        return {
+            "ok": False,
+            "reason": "Face not centered. Align your face inside the guide.",
+            "height": face_h, "sharpness": 0.0, "score": 0.0,
+        }
     t = max(0, top);    b = min(h, bottom)
     l = max(0, left);   r = min(w, right)
     face_crop = frame_rgb[t:b, l:r]
@@ -359,17 +355,44 @@ def frame_luminance(frame_bgr: np.ndarray) -> float:
 # ─────────────────────────────────────────────
 #  STABILITY COUNTER
 # ─────────────────────────────────────────────
-def update_stability(key: str, face_found: bool,
-                     threshold: int = STABILITY_THRESHOLD) -> bool:
+def update_stability(
+    key: str,
+    face_found: bool,
+    required_hits: int = STABILITY_MIN_HITS,
+    window_size: int = STABILITY_WINDOW,
+    reset_after_misses: int = STABILITY_RESET_MISSES,
+) -> bool:
     """
-    Increment counter when face found, reset when not.
-    Returns True when stable threshold is reached.
+    Track stability using a sliding window instead of consecutive-only hits.
     """
+    state = _stability_counters.get(key)
+    if (
+        not isinstance(state, dict)
+        or state.get("window_size") != window_size
+        or state.get("required_hits") != required_hits
+        or state.get("reset_after_misses") != reset_after_misses
+    ):
+        state = {
+            "history": deque(maxlen=window_size),
+            "misses": 0,
+            "window_size": window_size,
+            "required_hits": required_hits,
+            "reset_after_misses": reset_after_misses,
+        }
+        _stability_counters[key] = state
+
+    history = state["history"]
+    history.append(bool(face_found))
+
     if face_found:
-        _stability_counters[key] = _stability_counters.get(key, 0) + 1
+        state["misses"] = 0
     else:
-        _stability_counters[key] = 0
-    return _stability_counters.get(key, 0) >= threshold
+        state["misses"] += 1
+        if state["misses"] >= reset_after_misses:
+            history.clear()
+
+    hits = sum(1 for item in history if item)
+    return len(history) >= required_hits and hits >= required_hits
 
 
 def reset_stability(key: str):
@@ -377,7 +400,31 @@ def reset_stability(key: str):
 
 
 def get_stability_count(key: str) -> int:
-    return _stability_counters.get(key, 0)
+    state = _stability_counters.get(key)
+    if not isinstance(state, dict):
+        return 0
+    return sum(1 for item in state["history"] if item)
+
+
+def get_stability_progress(key: str) -> dict:
+    state = _stability_counters.get(key)
+    if not isinstance(state, dict):
+        return {
+            "hits": 0,
+            "window_size": STABILITY_WINDOW,
+            "required_hits": STABILITY_MIN_HITS,
+            "reset_after_misses": STABILITY_RESET_MISSES,
+            "stable": False,
+        }
+
+    hits = sum(1 for item in state["history"] if item)
+    return {
+        "hits": hits,
+        "window_size": state["window_size"],
+        "required_hits": state["required_hits"],
+        "reset_after_misses": state["reset_after_misses"],
+        "stable": len(state["history"]) >= state["required_hits"] and hits >= state["required_hits"],
+    }
 
 
 # ─────────────────────────────────────────────
@@ -510,7 +557,7 @@ def recognize_faces(
     frame_rgb: np.ndarray,
     tolerance: float = 0.55,
     model: str = "hog",
-    scale: float = 0.25,
+    scale: float = 0.50,
     preprocess: bool = True,
 ) -> list[dict]:
     """
@@ -528,6 +575,14 @@ def recognize_faces(
     if not FACE_RECOGNITION_AVAILABLE or not _loaded or not _encodings:
         return []
 
+    logger.debug(
+        "Face recognition attempt: rgb_shape=%s scale=%.2f preprocess=%s model=%s",
+        getattr(frame_rgb, "shape", None),
+        scale,
+        preprocess,
+        model,
+    )
+
     # ── PREPROCESSING in RGB space ────────────────────────
     if preprocess:
         # Convert to BGR for cv2 processing, then back to RGB
@@ -542,7 +597,14 @@ def recognize_faces(
     # ── DETECT ────────────────────────────────────────────
     locations = face_recognition.face_locations(small, model=model)
     if not locations:
+        logger.debug("Face recognition result: no faces detected at scale %.2f", scale)
         return []
+
+    logger.debug(
+        "Face recognition result: faces=%d largest_height=%d",
+        len(locations),
+        max((bottom - top) for top, _, bottom, _ in locations),
+    )
 
     encodings = face_recognition.face_encodings(small, locations)
     results   = []
@@ -581,34 +643,12 @@ def recognize_faces(
 # ─────────────────────────────────────────────
 def detect_faces_for_capture(
     frame_bgr: np.ndarray,
-    scale: float = 0.5,          # larger scale for capture accuracy
+    scale: float = 0.75,
     model: str = "hog",
     min_face_height: int = 80,
     blur_threshold: float = 80.0,
 ) -> dict:
-    """
-    Detect and validate faces for the member capture flow.
-
-    This is separate from recognize_faces() because capture
-    needs higher accuracy and explicit quality validation.
-
-    Args:
-        frame_bgr:       Raw BGR frame from OpenCV
-        scale:           Resize factor (0.5 for capture, was 0.25)
-        model:           "hog" or "cnn"
-        min_face_height: Minimum face height in pixels to accept
-        blur_threshold:  Minimum Laplacian variance (sharpness)
-
-    Returns:
-        {
-          "face_found": bool,
-          "face_count": int,
-          "best_face":  {top, right, bottom, left, quality} or None,
-          "quality":    {ok, reason, height, sharpness, score},
-          "luminance":  float,
-          "message":    str   # human-readable status for UI
-        }
-    """
+    """Detect and validate faces for the member capture flow."""
     if frame_bgr is None or frame_bgr.size == 0:
         return {
             "face_found": False, "face_count": 0,
@@ -626,35 +666,47 @@ def detect_faces_for_capture(
     enhanced_bgr = preprocess_frame(frame_bgr)
 
     # ── CRITICAL FIX: convert BGR → RGB before detection ──
-    frame_rgb = cv2.cvtColor(enhanced_bgr, cv2.COLOR_BGR2RGB)
-
-    # ── RESIZE for detection ──────────────────────────────
-    h_orig, w_orig = frame_rgb.shape[:2]
-    small     = cv2.resize(frame_rgb, (0, 0), fx=scale, fy=scale)
-    inv_scale = 1.0 / scale
+    frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    frame_detect_rgb = cv2.cvtColor(enhanced_bgr, cv2.COLOR_BGR2RGB)
+    logger.debug(
+        "Capture detection attempt: bgr_shape=%s detect_shape=%s scale=%.2f luminance=%.1f",
+        getattr(frame_bgr, "shape", None),
+        getattr(frame_detect_rgb, "shape", None),
+        scale,
+        lum,
+    )
 
     # ── DETECT faces ──────────────────────────────────────
-    # FIX: use > 0 not == 1
-    if FACE_RECOGNITION_AVAILABLE:
-        small = cv2.resize(frame_rgb, (0, 0), fx=scale, fy=scale)
+    inv_scale = 1.0 / scale
+    detector_counts = {"dnn_haar": 0, "hog": 0}
+    locations = [
+        (f["top"], f["right"], f["bottom"], f["left"])
+        for f in detect_faces_opencv(enhanced_bgr, min_confidence=0.45, min_face_size=40)
+    ]
+    detector_counts["dnn_haar"] = len(locations)
+    if not locations and FACE_RECOGNITION_AVAILABLE:
+        small_rgb = cv2.resize(frame_detect_rgb, (0, 0), fx=scale, fy=scale)
         locations = [
             tuple(int(v * inv_scale) for v in loc)
-            for loc in face_recognition.face_locations(small, model=model)
+            for loc in face_recognition.face_locations(small_rgb, model=model)
         ]
-    else:
-        locations = [
-            (f["top"], f["right"], f["bottom"], f["left"])
-            for f in detect_faces_opencv(enhanced_bgr, min_confidence=0.45, min_face_size=40)
-        ]
+        detector_counts["hog"] = len(locations)
     face_count = len(locations)
 
     if face_count == 0:
+        logger.debug(
+            "Capture detection failure: reason=no_detection_at_scale scale=%.2f luminance=%.1f detectors=%s",
+            scale,
+            lum,
+            detector_counts,
+        )
         return {
             "face_found": False, "face_count": 0,
             "best_face": None,
             "quality": {"ok": False, "reason": "No face detected",
                         "height": 0, "sharpness": 0.0, "score": 0.0},
             "luminance": lum,
+            "detectors": detector_counts,
             "message": _no_face_message(lum),
         }
 
@@ -669,6 +721,15 @@ def detect_faces_for_capture(
         blur_threshold=blur_threshold,
     )
 
+    logger.debug(
+        "Capture detection result: faces=%d largest_height=%d sharpness=%.1f ok=%s detectors=%s",
+        face_count,
+        bottom - top,
+        quality.get("sharpness", 0.0),
+        quality["ok"],
+        detector_counts,
+    )
+
     return {
         "face_found": quality["ok"],
         "face_count": face_count,
@@ -676,6 +737,7 @@ def detect_faces_for_capture(
                        "quality": quality} if quality["ok"] else None,
         "quality":    quality,
         "luminance":  round(lum, 1),
+        "detectors": detector_counts,
         "message":    quality["reason"] if not quality["ok"] else _ok_message(quality, lum),
     }
 
@@ -720,7 +782,10 @@ def draw_debug(
     lum      = detection_result.get("luminance", 0)
     quality  = detection_result.get("quality", {})
     bf       = detection_result.get("best_face")
-    stable   = get_stability_count(stability_key)
+    stable_state = get_stability_progress(stability_key)
+    stable_hits = stable_state["hits"]
+    stable_window = stable_state["window_size"]
+    stable_required = stable_state["required_hits"]
 
     # ── Face bounding box ─────────────────────────────────
     if bf:
@@ -747,12 +812,12 @@ def draw_debug(
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, lum_color, 1, cv2.LINE_AA)
 
     # Stability counter bar
-    bar_w = int((stable / STABILITY_THRESHOLD) * 120)
+    bar_w = int((stable_hits / max(stable_window, 1)) * 120)
     bar_w = min(bar_w, 120)
-    bar_color = (0, 230, 80) if stable >= STABILITY_THRESHOLD else (0, 180, 255)
+    bar_color = (0, 230, 80) if stable_state["stable"] else (0, 180, 255)
     cv2.rectangle(out, (w - 140, 14), (w - 20, 34), (40, 40, 40), -1)
     cv2.rectangle(out, (w - 140, 14), (w - 140 + bar_w, 34), bar_color, -1)
-    cv2.putText(out, f"STABLE:{stable}/{STABILITY_THRESHOLD}", (w - 140, 44),
+    cv2.putText(out, f"STABLE:{stable_hits}/{stable_required}", (w - 140, 44),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1, cv2.LINE_AA)
 
     # Message

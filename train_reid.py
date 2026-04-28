@@ -9,10 +9,6 @@ from typing import Any
 
 import cv2
 import numpy as np
-import torch
-import torchreid
-import torchvision.transforms as T
-from tqdm import tqdm
 
 from cache_utils import save_pickle
 
@@ -20,6 +16,21 @@ logger = logging.getLogger("unisec.train_reid")
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 REID_W, REID_H = 128, 256
+
+try:
+    import torch
+    import torchreid
+    import torchvision.transforms as T
+    TORCHREID_AVAILABLE = True
+except ImportError:
+    TORCHREID_AVAILABLE = False
+    logger.warning("torchreid/torch not installed — ReID training will be skipped.")
+
+try:
+    from tqdm import tqdm
+except ImportError:
+    def tqdm(iterable, **kwargs):
+        return iterable
 
 
 def _list_asset_images(assets_dir: str | Path) -> list[tuple[str, Path]]:
@@ -69,6 +80,16 @@ def train_reid(
       "uid2": [embedding values...]
     }
     """
+    if not TORCHREID_AVAILABLE:
+        logger.warning("torchreid not available — writing empty ReID cache.")
+        save_pickle(output_file, {})
+        return {
+            "images_processed": 0,
+            "uids_indexed": 0,
+            "skipped_error": 0,
+            "output_file": str(output_file),
+        }
+
     # Keep model cache inside project to avoid permission issues.
     torch_home = Path(".torch_cache").resolve()
     torch_home.mkdir(parents=True, exist_ok=True)

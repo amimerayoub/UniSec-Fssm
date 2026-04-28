@@ -30,8 +30,6 @@ models/
 cloudflared.exe
 fix_app*.py
 debug_capture.py
-capture_fixed.py
-self_learning.py
 
 # Database temp files
 *.db-shm

@@ -5,10 +5,6 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from database import load_students
-from train_face import train_face
-from train_reid import train_reid
-
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -30,14 +26,32 @@ def main() -> None:
     )
     logger = logging.getLogger("unisec.train_all")
 
-    students = load_students()
-    total_images = _count_asset_images("assets")
+    try:
+        from database import load_students
+        students = load_students()
+        logger.info("Loaded %d students from DB", len(students))
+    except Exception as e:
+        logger.warning("Could not load students: %s", e)
+        students = {}
 
-    logger.info("Loaded %d students from students.json", len(students))
+    total_images = _count_asset_images("assets")
     logger.info("Found %d images in assets/", total_images)
 
-    face_summary = train_face(assets_dir="assets", output_file="encodings.pkl")
-    reid_summary = train_reid(assets_dir="assets", output_file="reid_embeddings.pkl")
+    # Face training
+    face_summary = {"encodings_saved": 0}
+    try:
+        from train_face import train_face
+        face_summary = train_face(assets_dir="assets", output_file="encodings.pkl")
+    except Exception as e:
+        logger.error("Face training failed: %s", e)
+
+    # ReID training
+    reid_summary = {"uids_indexed": 0}
+    try:
+        from train_reid import train_reid
+        reid_summary = train_reid(assets_dir="assets", output_file="reid_embeddings.pkl")
+    except Exception as e:
+        logger.error("ReID training failed: %s", e)
 
     print("\n=== TRAINING SUMMARY ===")
     print(f"students: {len(students)}")
