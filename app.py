@@ -235,12 +235,9 @@ def camera_worker_v5():
 
         # ── Preprocess ONCE — same frame for everything ───
         frame_display = raw_frame.copy()
-        if v3_available["face"]:
-            frame_detect_bgr = face_module.preprocess_frame(raw_frame.copy())
-            frame_detect_rgb = cv2.cvtColor(frame_detect_bgr, cv2.COLOR_BGR2RGB)
-        else:
-            frame_detect_bgr = raw_frame.copy()
-            frame_detect_rgb = None
+        # FIX: Keep BGR — face_module.recognize_faces handles conversion internally
+        frame_detect_bgr = raw_frame.copy()  # raw BGR, no preprocessing here
+        frame_detect_rgb = None  # no longer used
 
         run_recog = (frame_count % cfg.RECOGNITION_EVERY_N_FRAMES == 0)
 
@@ -282,14 +279,19 @@ def camera_worker_v5():
         # ── Recognition ───────────────────────────────────
         if run_recog and (v3_available["face"] or v3_available["reid"]):
             face_results = []
-            if v3_available["face"] and face_module.is_available() and frame_detect_rgb is not None:
+            if v3_available["face"] and face_module.is_available():
+                # FIX: Pass BGR frame directly (face_module handles BGR→RGB internally)
                 face_results = face_module.recognize_faces(
-                    frame_detect_rgb,
+                    frame_detect_bgr,        # FIX: was frame_detect_rgb
                     tolerance=cfg.FACE_TOLERANCE,
                     model=cfg.FACE_MODEL,
                     scale=cfg.FACE_SCALE,
-                    preprocess=False,
+                    preprocess=True,         # FIX: was False
                 )
+                if face_results:
+                    recognized = [(r.get('name','?'), f"{r.get('confidence',0):.2%}") 
+                                  for r in face_results]
+                    logger.info("Recognition: %s", recognized)
             for t in tracks:
                 tid = t["track_id"]
                 if tid not in track_states:

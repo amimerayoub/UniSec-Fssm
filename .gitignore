@@ -8,6 +8,17 @@ assets/**/*.webp
 __pycache__/
 *.pyc
 
+# Venv
+.venv/
+venv/
+venv*/
+.env
+env/
+
+# Build artifacts
+.kilo/
+.local_build/
+
 # Runtime artifacts
 logs/
 intruders/
@@ -16,6 +27,8 @@ static/captures/
 static/intruder_snapshots/
 *.db
 *.sqlite
+*.db-shm
+*.db-wal
 encodings.pkl
 reid_embeddings.pkl
 
@@ -29,11 +42,10 @@ models/
 # Binaries & Temporary Scripts
 cloudflared.exe
 fix_app*.py
+*_fix.py
 debug_capture.py
-
-# Database temp files
-*.db-shm
-*.db-wal
+apply_fixes.py
+diagnostics_route.py
 
 # OS files
 .DS_Store

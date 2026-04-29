@@ -57,8 +57,8 @@ if not CAMERA_INDICES:
 
 # ── Face Recognition ──────────────────────────────────────
 FACE_MODEL     = os.getenv("FACE_MODEL", "hog")
-FACE_TOLERANCE = _env_float("FACE_TOLERANCE", 0.55)
-FACE_SCALE     = _env_float("FACE_SCALE", 0.50)
+FACE_TOLERANCE = _env_float("FACE_TOLERANCE", 0.62)  # FIXED: was 0.55
+FACE_SCALE     = _env_float("FACE_SCALE", 0.75)    # FIXED: was 0.50
 
 # ── Re-identification ─────────────────────────────────────
 REID_BACKBONE  = os.getenv("REID_BACKBONE", "osnet_x1_0")
@@ -72,10 +72,10 @@ DEEPSORT_IOU_THRESHOLD    = _env_float("DEEPSORT_IOU_THRESHOLD", 0.30)
 DEEPSORT_COSINE_DISTANCE  = _env_float("DEEPSORT_COSINE_DISTANCE", 0.40)
 
 # ── Identity cache & intruder logic ───────────────────────
-RECOGNITION_EVERY_N_FRAMES  = _env_int("RECOGNITION_EVERY_N_FRAMES", 10)
-IDENTITY_CACHE_CONF_MIN      = _env_float("IDENTITY_CACHE_CONF_MIN", 0.75)
-IDENTITY_CACHE_TTL_S         = _env_float("IDENTITY_CACHE_TTL_S", 2.5)
-INTRUDER_FRAMES_THRESHOLD    = _env_int("INTRUDER_FRAMES_THRESHOLD", 15)
+RECOGNITION_EVERY_N_FRAMES  = _env_int("RECOGNITION_EVERY_N_FRAMES", 3)   # FIXED: was 10
+IDENTITY_CACHE_CONF_MIN      = _env_float("IDENTITY_CACHE_CONF_MIN", 0.55)  # FIXED: was 0.75
+IDENTITY_CACHE_TTL_S         = _env_float("IDENTITY_CACHE_TTL_S", 8.0)   # FIXED: was 2.5
+INTRUDER_FRAMES_THRESHOLD    = _env_int("INTRUDER_FRAMES_THRESHOLD", 25)  # FIXED: was 15
 INTRUDERS_DIR                = os.path.join(BASE_DIR, "intruders")
 
 # ── New member capture ────────────────────────────────────

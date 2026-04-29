@@ -184,7 +184,11 @@ def capture_member_fixed():
     filename = f"capture_{ts}.jpg"
     filepath = os.path.join(uid_dir, filename)
 
-    success = cv2.imwrite(filepath, frame_bgr)
+    # FIX: Save at maximum quality with proper color
+    success = cv2.imwrite(filepath, frame_bgr, [
+        cv2.IMWRITE_JPEG_QUALITY, 95,
+        cv2.IMWRITE_JPEG_OPTIMIZE, 1,
+    ])
 
     if not success:
         return jsonify({
@@ -288,7 +292,10 @@ def capture_from_live_frame(uid: str, live_frame_bgr: np.ndarray) -> dict:
     os.makedirs(uid_dir, exist_ok=True)
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:18]
     filename = f"srv_{ts}.jpg"
-    cv2.imwrite(os.path.join(uid_dir, filename), live_frame_bgr)
+    cv2.imwrite(os.path.join(uid_dir, filename), live_frame_bgr, [  # FIX: max quality
+        cv2.IMWRITE_JPEG_QUALITY, 95,
+        cv2.IMWRITE_JPEG_OPTIMIZE, 1,
+    ])
     face_module.reset_stability(f"srv_{uid}")
 
     logger.info(

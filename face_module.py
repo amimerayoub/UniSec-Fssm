@@ -441,6 +441,7 @@ def _compute_assets_hash() -> str:
                 path = os.path.join(root, fname)
                 h.update(fname.encode())
                 h.update(str(os.path.getsize(path)).encode())
+                h.update(str(os.path.getmtime(path)).encode()) # FIX: include mtime
     return h.hexdigest()
 
 
@@ -555,9 +556,9 @@ def load_known_faces(force_reload: bool = False) -> int:
 # ─────────────────────────────────────────────
 def recognize_faces(
     frame_rgb: np.ndarray,
-    tolerance: float = 0.55,
+    tolerance: float = 0.62,
     model: str = "hog",
-    scale: float = 0.50,
+    scale: float = 0.75,
     preprocess: bool = True,
 ) -> list[dict]:
     """
@@ -576,19 +577,24 @@ def recognize_faces(
         return []
 
     logger.debug(
-        "Face recognition attempt: rgb_shape=%s scale=%.2f preprocess=%s model=%s",
+        "Face recognition attempt: input_shape=%s scale=%.2f preprocess=%s model=%s",
         getattr(frame_rgb, "shape", None),
         scale,
         preprocess,
         model,
     )
 
-    # ── PREPROCESSING in RGB space ────────────────────────
-    if preprocess:
-        # Convert to BGR for cv2 processing, then back to RGB
-        frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
-        frame_bgr = preprocess_frame(frame_bgr)
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    if frame_rgb is not None and len(frame_rgb.shape) == 3:
+        frame_bgr_work = frame_rgb.copy()
+
+        if preprocess:
+            frame_bgr_work = preprocess_frame(frame_bgr_work)
+
+        frame_rgb = cv2.cvtColor(frame_bgr_work, cv2.COLOR_BGR2RGB)
+    elif preprocess and frame_rgb is not None:
+        frame_bgr_work = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+        frame_bgr_work = preprocess_frame(frame_bgr_work)
+        frame_rgb = cv2.cvtColor(frame_bgr_work, cv2.COLOR_BGR2RGB)
 
     # ── RESIZE for speed ──────────────────────────────────
     small = cv2.resize(frame_rgb, (0, 0), fx=scale, fy=scale)
@@ -596,6 +602,11 @@ def recognize_faces(
 
     # ── DETECT ────────────────────────────────────────────
     locations = face_recognition.face_locations(small, model=model)
+    if not locations:
+        # FIX: Try with upsampling for small/far faces
+        locations = face_recognition.face_locations(
+            small, number_of_times_to_upsample=2, model=model
+        )
     if not locations:
         logger.debug("Face recognition result: no faces detected at scale %.2f", scale)
         return []
@@ -606,7 +617,7 @@ def recognize_faces(
         max((bottom - top) for top, _, bottom, _ in locations),
     )
 
-    encodings = face_recognition.face_encodings(small, locations)
+    encodings = face_recognition.face_encodings(small, locations, num_jitters=1)  # FIX: added num_jitters
     results   = []
 
     for enc, loc in zip(encodings, locations):
