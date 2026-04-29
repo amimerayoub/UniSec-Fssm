@@ -296,7 +296,32 @@ def camera_worker_v5():
                 if _yolo_model.names[cls] != "person" or conf < cfg.YOLO_CONF:
                     continue
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
+                
+                # FIX: Filter out tiny false positive boxes
+                if (y2 - y1) < 60 or (x2 - x1) < 40:
+                    continue
+                    
                 detections.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2, "confidence": conf})
+
+        # FIX: Apply NMS to remove overlapping/duplicate boxes
+        final_detections = []
+        for d in sorted(detections, key=lambda x: x["confidence"], reverse=True):
+            keep = True
+            for fd in final_detections:
+                ix1 = max(d["x1"], fd["x1"])
+                iy1 = max(d["y1"], fd["y1"])
+                ix2 = min(d["x2"], fd["x2"])
+                iy2 = min(d["y2"], fd["y2"])
+                inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+                area_d = (d["x2"] - d["x1"]) * (d["y2"] - d["y1"])
+                area_fd = (fd["x2"] - fd["x1"]) * (fd["y2"] - fd["y1"])
+                iou = inter / (area_d + area_fd - inter + 1e-6)
+                if iou > 0.4:  # If overlap > 40%, it's a duplicate
+                    keep = False
+                    break
+            if keep:
+                final_detections.append(d)
+        detections = final_detections
 
         detected = len(detections) > 0
 
