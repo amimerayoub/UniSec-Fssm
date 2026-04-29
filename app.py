@@ -192,10 +192,36 @@ def _system_status() -> dict:
 
 
 # ─────────────────────────────────────────────
-#  Camera worker (v5 — with self-learning)
+#  Camera worker (v5 — FPS-optimized with async recognition)
 # ─────────────────────────────────────────────
+_recog_thread = None
+_recog_lock   = threading.Lock()
+_latest_face_results: list = []   # shared between recog thread and camera loop
+
+
+def _run_recognition_async(frame_bgr, cfg_obj, v3_avail, face_mod):
+    """Run face recognition in background thread — never blocks camera loop."""
+    global _latest_face_results
+    try:
+        results = []
+        if v3_avail["face"] and face_mod.is_available():
+            results = face_mod.recognize_faces(
+                frame_bgr,
+                tolerance=cfg_obj.FACE_TOLERANCE,
+                model=cfg_obj.FACE_MODEL,
+                scale=cfg_obj.FACE_SCALE,
+                preprocess=True,
+                max_faces=2,    # only process 2 largest faces
+            )
+        with _recog_lock:
+            _latest_face_results = results
+    except Exception as e:
+        logger.debug("Async recognition error: %s", e)
+
+
 def camera_worker_v5():
     global person_detected, latest_frame, latest_raw_frame, camera_active
+    global _recog_thread
 
     try:
         from tracker import PersonTracker
@@ -235,19 +261,29 @@ def camera_worker_v5():
 
         # ── Preprocess ONCE — same frame for everything ───
         frame_display = raw_frame.copy()
-        # FIX: Keep BGR — face_module.recognize_faces handles conversion internally
-        frame_detect_bgr = raw_frame.copy()  # raw BGR, no preprocessing here
-        frame_detect_rgb = None  # no longer used
+        frame_detect_bgr = raw_frame.copy()
 
+        # ── FPS-optimized: kick off recognition in background thread ──
         run_recog = (frame_count % cfg.RECOGNITION_EVERY_N_FRAMES == 0)
+        if run_recog and (v3_available["face"] or v3_available["reid"]):
+            # Only start if previous recognition is done
+            if _recog_thread is None or not _recog_thread.is_alive():
+                _recog_thread = threading.Thread(
+                    target=_run_recognition_async,
+                    args=(frame_detect_bgr.copy(), cfg, v3_available, face_module),
+                    daemon=True,
+                )
+                _recog_thread.start()
+
+        # ── Read latest recognition results (non-blocking) ──
+        with _recog_lock:
+            face_results = list(_latest_face_results)
 
         if frame_count % 300 == 0:
             lum = face_module.frame_luminance(raw_frame) if v3_available["face"] else 0.0
             logger.debug(
                 "Frame read: fps=%.2f shape=%s luminance=%.1f",
-                fps,
-                raw_frame.shape,
-                lum,
+                fps, raw_frame.shape, lum,
             )
 
         # ── YOLO detection ────────────────────────────────
@@ -276,124 +312,109 @@ def camera_worker_v5():
         if tracker:
             tracker.clear_stale(active_ids)
 
-        # ── Recognition ───────────────────────────────────
-        if run_recog and (v3_available["face"] or v3_available["reid"]):
-            face_results = []
-            if v3_available["face"] and face_module.is_available():
-                # FIX: Pass BGR frame directly (face_module handles BGR→RGB internally)
-                face_results = face_module.recognize_faces(
-                    frame_detect_bgr,        # FIX: was frame_detect_rgb
-                    tolerance=cfg.FACE_TOLERANCE,
-                    model=cfg.FACE_MODEL,
-                    scale=cfg.FACE_SCALE,
-                    preprocess=True,         # FIX: was False
+        # ── Match face results to tracks (non-blocking) ───
+        for t in tracks:
+            tid = t["track_id"]
+            if tid not in track_states:
+                track_states[tid] = {
+                    "uid": None, "name": "Unknown", "confidence": 0.0,
+                    "method": "none", "unknown_frames": 0, "last_checked": 0.0,
+                    "last_presence_logged": 0.0, "last_unknown_logged": 0.0,
+                }
+            state = track_states[tid]
+            now   = time.monotonic()
+
+            if (state["uid"] is not None
+                    and state["confidence"] >= cfg.IDENTITY_CACHE_CONF_MIN
+                    and (now - state["last_checked"]) < cfg.IDENTITY_CACHE_TTL_S):
+                continue
+
+            x1, y1, x2, y2 = t["x1"], t["y1"], t["x2"], t["y2"]
+            crop = utils_v3.crop_from_box(frame_display, x1, y1, x2, y2)
+            if crop.size == 0:
+                continue
+
+            face_result = None
+            if face_results:
+                for fr in face_results:
+                    fx = (fr["left"] + fr["right"]) // 2
+                    fy = (fr["top"] + fr["bottom"]) // 2
+                    if x1 <= fx <= x2 and y1 <= fy <= y2:
+                        face_result = fr
+                        break
+
+            reid_result = None
+            if v3_available["reid"] and reid_module.is_available():
+                reid_result = reid_module.identify_person(crop, threshold=cfg.REID_THRESHOLD)
+
+            decision = utils_v3.decide_identity(
+                face_result, reid_result,
+                face_threshold=thresholds["face"],
+                reid_threshold=thresholds["reid"],
+            )
+
+            state.update({
+                "uid": decision["uid"], "name": decision["name"],
+                "confidence": decision["confidence"],
+                "method": decision["method"],
+                "last_checked": now,
+            })
+
+            # ── Self-learning trigger ─────────────────
+            if state["uid"] is not None and (now - state.get("last_presence_logged", 0.0)) >= 10:
+                cam_source = _camera_source_label(_active_camera_id)
+                db.record_detection(
+                    uid=state["uid"], name=state["name"],
+                    camera_id=_active_camera_id, camera_source=cam_source,
+                    detection_type="recognized",
+                    confidence=state["confidence"], status="recognized",
                 )
-                if face_results:
-                    recognized = [(r.get('name','?'), f"{r.get('confidence',0):.2%}") 
-                                  for r in face_results]
-                    logger.info("Recognition: %s", recognized)
-            for t in tracks:
-                tid = t["track_id"]
-                if tid not in track_states:
-                    track_states[tid] = {
-                        "uid": None, "name": "Unknown", "confidence": 0.0,
-                        "method": "none", "unknown_frames": 0, "last_checked": 0.0,
-                        "last_presence_logged": 0.0, "last_unknown_logged": 0.0,
-                    }
-                state = track_states[tid]
-                now   = time.monotonic()
+                db.mark_attendance(
+                    uid=state["uid"], name=state["name"],
+                    camera_id=_active_camera_id, camera_source=cam_source,
+                )
+                state["last_presence_logged"] = now
 
-                if (state["uid"] is not None
-                        and state["confidence"] >= cfg.IDENTITY_CACHE_CONF_MIN
-                        and (now - state["last_checked"]) < cfg.IDENTITY_CACHE_TTL_S):
-                    continue
+            if state["uid"] is not None and sl_enabled:
+                def _get_frame():
+                    with _lock:
+                        return raw_frame.copy() if raw_frame is not None else None
 
-                x1, y1, x2, y2 = t["x1"], t["y1"], t["x2"], t["y2"]
-                crop = utils_v3.crop_from_box(frame_display, x1, y1, x2, y2)
-                if crop.size == 0:
-                    continue
-
-                face_result = None
-                if face_results:
-                    for fr in face_results:
-                        fx = (fr["left"] + fr["right"]) // 2
-                        fy = (fr["top"] + fr["bottom"]) // 2
-                        if x1 <= fx <= x2 and y1 <= fy <= y2:
-                            face_result = fr
-                            break
-
-                reid_result = None
-                if v3_available["reid"] and reid_module.is_available():
-                    reid_result = reid_module.identify_person(crop, threshold=cfg.REID_THRESHOLD)
-
-                decision = utils_v3.decide_identity(
-                    face_result, reid_result,
-                    face_threshold=thresholds["face"],
-                    reid_threshold=thresholds["reid"],
+                sl_module.trigger_self_learning(
+                    uid=state["uid"],
+                    confidence=state["confidence"],
+                    method=state["method"],
+                    get_current_frame_fn=_get_frame,
+                    enabled=sl_enabled,
                 )
 
-                state.update({
-                    "uid": decision["uid"], "name": decision["name"],
-                    "confidence": decision["confidence"],
-                    "method": decision["method"],
-                    "last_checked": now,
-                })
-
-                # ── Self-learning trigger ─────────────────
-                if state["uid"] is not None and (now - state.get("last_presence_logged", 0.0)) >= 10:
-                    cam_source = _camera_source_label(_active_camera_id)
-                    db.record_detection(
-                        uid=state["uid"], name=state["name"],
-                        camera_id=_active_camera_id, camera_source=cam_source,
-                        detection_type="recognized",
-                        confidence=state["confidence"], status="recognized",
-                    )
-                    db.mark_attendance(
-                        uid=state["uid"], name=state["name"],
-                        camera_id=_active_camera_id, camera_source=cam_source,
-                    )
-                    state["last_presence_logged"] = now
-
-                if state["uid"] is not None and sl_enabled:
-                    def _get_frame():
-                        with _lock:
-                            return raw_frame.copy() if raw_frame is not None else None
-
-                    sl_module.trigger_self_learning(
-                        uid=state["uid"],
-                        confidence=state["confidence"],
-                        method=state["method"],
-                        get_current_frame_fn=_get_frame,
-                        enabled=sl_enabled,
-                    )
-
-                # ── Intruder detection ────────────────────
-                if state["uid"] is None:
-                    state["unknown_frames"] = state.get("unknown_frames", 0) + 1
-                    if state["unknown_frames"] >= cfg.INTRUDER_FRAMES_THRESHOLD:
-                        snapshot = utils_v3.save_intruder(frame_display)
-                        telegram_bot.send_intruder_alert(frame_display, location="main entrance")
-                        if (now - state.get("last_unknown_logged", 0.0)) >= 20:
-                            db.record_detection(
-                                uid=None, name="Unknown",
-                                camera_id=_active_camera_id,
-                                camera_source=_camera_source_label(_active_camera_id),
-                                detection_type="unknown",
-                                confidence=state.get("confidence", 0.0),
-                                status="alert",
-                                snapshot=snapshot,
-                            )
-                            db.create_alert(
-                                "unknown_person",
-                                "Unknown person detected",
-                                severity="high",
-                                camera_id=_active_camera_id,
-                                snapshot=snapshot,
-                            )
-                            state["last_unknown_logged"] = now
-                        state["unknown_frames"] = 0
-                else:
+            # ── Intruder detection ────────────────────
+            if state["uid"] is None:
+                state["unknown_frames"] = state.get("unknown_frames", 0) + 1
+                if state["unknown_frames"] >= cfg.INTRUDER_FRAMES_THRESHOLD:
+                    snapshot = utils_v3.save_intruder(frame_display)
+                    telegram_bot.send_intruder_alert(frame_display, location="main entrance")
+                    if (now - state.get("last_unknown_logged", 0.0)) >= 20:
+                        db.record_detection(
+                            uid=None, name="Unknown",
+                            camera_id=_active_camera_id,
+                            camera_source=_camera_source_label(_active_camera_id),
+                            detection_type="unknown",
+                            confidence=state.get("confidence", 0.0),
+                            status="alert",
+                            snapshot=snapshot,
+                        )
+                        db.create_alert(
+                            "unknown_person",
+                            "Unknown person detected",
+                            severity="high",
+                            camera_id=_active_camera_id,
+                            snapshot=snapshot,
+                        )
+                        state["last_unknown_logged"] = now
                     state["unknown_frames"] = 0
+            else:
+                state["unknown_frames"] = 0
 
         with _lock:
             _recognition_state.clear()

@@ -113,8 +113,8 @@ class VideoStream:
                 self.ret = ret
                 self.frame = frame
 
-            # Frame rate control (~30 FPS)
-            time.sleep(0.03)
+# Frame rate control (Disabled to maximize FPS)
+# time.sleep(0.03)
 
     def _reconnect(self):
         """Release current capture and reconnect after a delay."""
