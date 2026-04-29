@@ -104,9 +104,9 @@ WINDOW_PREFIX   = os.getenv("WINDOW_PREFIX", "UniSec v4")
 
 # ── Fusion profiles ───────────────────────────────────────
 THRESHOLDS = {
-    "balanced": {"face": 0.60, "reid": 0.70},
-    "strict":   {"face": 0.72, "reid": 0.78},
-    "relaxed":  {"face": 0.50, "reid": 0.62},
+    "balanced": {"face": 0.40, "reid": 0.70},
+    "strict":   {"face": 0.55, "reid": 0.78},
+    "relaxed":  {"face": 0.25, "reid": 0.62},
 }
 DEFAULT_THRESHOLD_PROFILE = os.getenv("DEFAULT_THRESHOLD_PROFILE", "balanced")
 if DEFAULT_THRESHOLD_PROFILE not in THRESHOLDS:

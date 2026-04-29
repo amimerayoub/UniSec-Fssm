@@ -412,8 +412,8 @@ def load_known_faces(force_reload: bool = False) -> int:
 #  PUBLIC API — recognize (real-time stream)
 # ─────────────────────────────────────────────
 # Cosine distance threshold for a match (lower = stricter).
-# Facenet512 cosine: ~0.30 is a good threshold.
-MATCH_THRESHOLD = float(os.getenv("DEEPFACE_THRESHOLD", "0.35"))
+# Facenet512 cosine: ~0.30 is a good threshold for aligned, ~0.55 for unaligned crops.
+MATCH_THRESHOLD = float(os.getenv("DEEPFACE_THRESHOLD", "0.55"))
 
 
 def recognize_faces(
